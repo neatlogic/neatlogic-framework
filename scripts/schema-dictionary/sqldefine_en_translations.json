@@ -4556,6 +4556,10 @@
       "source": "自动化分类权限表 可用于自动化相关的关联查询等报表查询场景。",
       "target": "The automated classification permission table is designed for use in association queries related to automation."
     },
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/index.json#tables[55].description": {
+      "source": "每条记录对应一次通过全部目标校验的调用，可按业务来源查询执行状态并关联目标审计。",
+      "target": "Each record represents an invocation accepted after validation of all targets. Use the business source to query invocation status and join its target audit records."
+    },
     "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/index.json#tables[5].description": {
       "source": "组合工具参数引用矩阵关系表 可用于自动化相关的关联查询等报表查询场景。",
       "target": "The reference matrix for combining tool parameters can be used for automated queries and reporting scenarios."
@@ -4569,8 +4573,8 @@
       "target": "The automation of custom templates is designed to facilitate automated queries for enabling state filtering and time dimension statistics in reports."
     },
     "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/index.json#tables[8].description": {
-      "source": "execrtool执行审计 可用于自动化相关的状态跟踪、关联查询等报表查询场景。",
-      "target": "Execrtool performs audits to facilitate automated state tracking, query association, and report generation for scenarios involving automated tasks."
+      "source": "每条流水对应一次受理调用中的一个执行目标，记录 Runner 领取的载荷及执行结果。",
+      "target": "Each audit record represents one execution target in an accepted invocation and records the payload claimed by the Runner and the execution result."
     },
     "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/index.json#tables[9].description": {
       "source": "发布全局参数表 可用于自动化相关的时间维度统计等报表查询场景。",
@@ -4913,68 +4917,112 @@
       "target": "Primary key index covering the ID field, suitable for uniquely identifying records and queries that join the primary table."
     },
     "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#description": {
-      "source": "execrtool执行审计 可用于自动化相关的状态跟踪、关联查询等报表查询场景。",
-      "target": "Execrtool performs audits to facilitate automated state tracking, query association, and report generation for scenarios involving automated tasks."
+      "source": "每条流水对应一次受理调用中的一个执行目标，记录 Runner 领取的载荷及执行结果。",
+      "target": "Each audit record represents one execution target in an accepted invocation and records the payload claimed by the Runner and the execution result."
     },
     "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#fields[0].description": {
-      "source": "流水id，作为当前表记录的主键或唯一定位字段。",
-      "target": "Work order ID, used as the primary key or unique identifier for records in this table."
+      "source": "目标审计 ID，Runner 使用此编号领取流水。",
+      "target": "Target audit ID used by the Runner to claim the execution."
+    },
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#fields[10].description": {
+      "source": "目标资产 IP 快照；纯 Runner 执行时为空。",
+      "target": "Snapshot of the target asset IP address. Empty for Runner-only execution."
+    },
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#fields[11].description": {
+      "source": "目标资产的定位端口；连接协议端口保存在执行载荷中。",
+      "target": "Port used to identify the target asset. The connection protocol port is stored in the execution payload."
     },
     "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#fields[1].description": {
-      "source": "脚本激活版本id。",
-      "target": "Script activation version ID."
+      "source": "受理时选定的 Runner 映射 ID。",
+      "target": "Runner mapping ID selected when the invocation was accepted."
     },
     "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#fields[2].description": {
-      "source": "执行器映射id，已建立普通索引，适合用于过滤、关联或排序查询。",
-      "target": "Executor mapping ID. A standard index is defined on this field, making it suitable for filtering, join, and sort queries."
+      "source": "Runner 领取的完整执行载荷。",
+      "target": "Complete execution payload claimed by the Runner."
     },
     "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#fields[3].description": {
-      "source": "执行人，已建立普通索引，适合用于过滤、关联或排序查询。",
-      "target": "The executor is the person or system responsible for executing tasks. A standard index is defined on this field, making it suitable for filtering, join, and sort queries."
+      "source": "Runner 的原始响应。",
+      "target": "Raw Runner response."
     },
     "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#fields[4].description": {
-      "source": "入参json。",
-      "target": "Input JSON."
+      "source": "目标执行状态，可取 pending、running、success 或 failed。",
+      "target": "Target execution status: pending, running, success, or failed."
     },
     "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#fields[5].description": {
-      "source": "runner返回json。",
-      "target": "The runner returns JSON."
+      "source": "本目标执行失败时记录的错误摘要。",
+      "target": "Error summary recorded when execution fails for this target."
     },
     "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#fields[6].description": {
-      "source": "状态: pending/running/success/failed，已建立普通索引，适合用于过滤、关联或排序查询。",
-      "target": "Status: pending/running/success/failed. A standard index is defined on this field, making it suitable for filtering, join, and sort queries."
+      "source": "目标审计创建时间。",
+      "target": "Time the target audit record was created."
     },
     "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#fields[7].description": {
-      "source": "错误摘要。",
-      "target": "Error summary."
+      "source": "目标执行结束时间。",
+      "target": "Time execution ended for this target."
     },
     "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#fields[8].description": {
-      "source": "开始时间，已建立普通索引，适合用于过滤、关联或排序查询。",
-      "target": "Start time. A standard index is defined on this field, making it suitable for filtering, join, and sort queries."
+      "source": "所属调用 ID，关联 autoexec_execrtool_invoke.id。",
+      "target": "Parent invocation ID referencing autoexec_execrtool_invoke.id."
     },
     "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#fields[9].description": {
-      "source": "结束时间。",
-      "target": "End time."
+      "source": "受理时解析到的资产 ID；纯 Runner 执行时为空。",
+      "target": "Asset ID resolved at acceptance. Empty for Runner-only execution."
     },
-    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#indexes[0].description": {
-      "source": "主键索引，覆盖 id 字段，适合用于唯一定位记录和主表关联查询。",
-      "target": "Primary key index covering the ID field, suitable for uniquely identifying records and queries that join the primary table."
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_invoke.json#description": {
+      "source": "每条记录对应一次通过全部目标校验的调用，可按业务来源查询执行状态并关联目标审计。",
+      "target": "Each record represents an invocation accepted after validation of all targets. Use the business source to query invocation status and join its target audit records."
     },
-    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#indexes[1].description": {
-      "source": "普通索引，覆盖 exec_user 字段，适合用于过滤、关联或排序查询。",
-      "target": "Standard index covering the exec_user field, suitable for filtering, join, and sort queries."
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_invoke.json#fields[0].description": {
+      "source": "已受理调用的唯一 ID。",
+      "target": "Unique ID of the accepted invocation."
     },
-    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#indexes[2].description": {
-      "source": "普通索引，覆盖 runner_id 字段，适合用于过滤、关联或排序查询。",
-      "target": "Standard index covering the runner_id field, suitable for filtering, join, and sort queries."
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_invoke.json#fields[10].description": {
+      "source": "调用状态，可取 pending、running、success、partial 或 failed。",
+      "target": "Invocation status: pending, running, success, partial, or failed."
     },
-    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#indexes[3].description": {
-      "source": "普通索引，覆盖 start_time 字段，适合用于过滤、关联或排序查询。",
-      "target": "Standard index covering the start_time field, suitable for filtering, join, and sort queries."
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_invoke.json#fields[11].description": {
+      "source": "调用受理时间。",
+      "target": "Time the invocation was accepted."
     },
-    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_audit.json#indexes[4].description": {
-      "source": "普通索引，覆盖 status 字段，适合用于过滤、关联或排序查询。",
-      "target": "Standard index covering the status field, suitable for filtering, join, and sort queries."
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_invoke.json#fields[12].description": {
+      "source": "全部目标执行结束后的完成时间。",
+      "target": "Completion time after execution has ended for every target."
+    },
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_invoke.json#fields[1].description": {
+      "source": "由服务端入口确定的业务来源。",
+      "target": "Business source assigned by the server entry point."
+    },
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_invoke.json#fields[2].description": {
+      "source": "来源业务对象 ID；工单手动执行取工单 ID。",
+      "target": "Source business object ID. Manual execution from a ticket uses the ticket ID."
+    },
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_invoke.json#fields[3].description": {
+      "source": "来源内的提交范围 ID；工单手动执行取步骤 ID。",
+      "target": "Submission scope ID within the source. Manual execution from a ticket uses the step ID."
+    },
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_invoke.json#fields[4].description": {
+      "source": "发起人在指定来源和提交范围内的幂等标识。",
+      "target": "Idempotency key for the initiator within the specified source and submission scope."
+    },
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_invoke.json#fields[5].description": {
+      "source": "发起调用并在 Runner 领取时接受权限复核的用户 UUID。",
+      "target": "UUID of the initiating user whose permissions are checked again when the Runner claims the execution."
+    },
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_invoke.json#fields[6].description": {
+      "source": "执行对象类型，取 script 或 tool。",
+      "target": "Operation type: script or tool."
+    },
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_invoke.json#fields[7].description": {
+      "source": "执行的脚本或工具库工具 ID。",
+      "target": "ID of the script or tool library entry being executed."
+    },
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_invoke.json#fields[8].description": {
+      "source": "受理时的执行对象名称快照。",
+      "target": "Snapshot of the operation name at acceptance."
+    },
+    "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_execrtool_invoke.json#fields[9].description": {
+      "source": "本次调用使用的脚本版本 ID；工具库工具为空。",
+      "target": "ID of the script version used for this invocation. Empty for tool library entries."
     },
     "neatlogic-autoexec/src/main/resources/neatlogic/resources/autoexec/sqldefine/tables/autoexec_global_param.json#description": {
       "source": "发布全局参数表 可用于自动化相关的时间维度统计等报表查询场景。",
@@ -28128,6 +28176,10 @@
       "source": "创建该版本的业务来源类型。",
       "target": "Business source type that created the version."
     },
+    "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_document_invoke.json#fields[3].description": {
+      "source": "创建时关联的版本 ID，每个版本最多一个来源，历史关联可为空。",
+      "target": "Version ID recorded at creation. Each version has at most one source. Historical associations may omit this value."
+    },
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_document_invoke.json#indexes[0].description": {
       "source": "确保每个已绑定版本只有一个创建来源。",
       "target": "Ensures that each associated version has only one creation source."
@@ -28135,6 +28187,10 @@
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_document_invoke.json#indexes[1].description": {
       "source": "按业务来源类型和来源记录标识查询。",
       "target": "Supports queries by business source type and source record identifier."
+    },
+    "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_document_invoke.json#indexes[2].description": {
+      "source": "按文档定位其来源关联。",
+      "target": "Locates source associations for a document."
     },
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_document_line.json#description": {
       "source": "知识文档行 可用于知识库相关的关联查询等报表查询场景。",
@@ -31515,14 +31571,6 @@
     "neatlogic-tagent/src/main/resources/neatlogic/resources/tagent/sqldefine/tables/tagent_version.json#indexes[0].description": {
       "source": "主键索引，覆盖 id 字段，适合用于唯一定位记录和主表关联查询。",
       "target": "Primary key index covering the ID field, suitable for uniquely identifying records and queries that join the primary table."
-    },
-    "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_document_invoke.json#fields[3].description": {
-      "source": "创建时关联的版本 ID，每个版本最多一个来源，历史关联可为空。",
-      "target": "Version ID recorded at creation. Each version has at most one source. Historical associations may omit this value."
-    },
-    "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_document_invoke.json#indexes[2].description": {
-      "source": "按文档定位其来源关联。",
-      "target": "Locates source associations for a document."
     }
   },
   "labels": {
@@ -31877,6 +31925,8 @@
     "巡检配置比对规则": "Work Order Configuration Comparison Rules",
     "巡检配置组合": "Work Order Configuration for Inspection",
     "工具目录": "Tool Directory",
+    "工具直执行目标审计": "Direct Tool Execution Target Audit",
+    "工具直执行调用": "Direct Tool Invocation",
     "工单sla表": "Work Order SLA Table",
     "工单与架构图关系": "Work Order and Architecture Diagram Relationship",
     "工单与表单属性值关系表": "Work Order and Form Attribute Value Relationship Table",
@@ -32080,6 +32130,7 @@
     "知识文档调用": "Knowledge Document Call",
     "知识文档附件": "Knowledge Document Attachment",
     "知识查看次数": "View Knowledge Frequency",
+    "知识版本创建来源": "Knowledge Version Creation Source",
     "知识类型表": "Knowledge Type Table",
     "矩阵信息表": "Matrix Information Table",
     "矩阵外部数据源配置信息表": "Matrix External DataSource Configuration Information Table",
@@ -32227,8 +32278,7 @@
     "预案阶段任务人员表": "Task Personnel Table for Preparedness Phase",
     "预案阶段任务表": "Pre-Plan Task Schedule",
     "预案阶段表": "Pre-Plan Stage Table",
-    "飞书云文档与知识文档映射": "Mapping of FlyBird Cloud Document to Knowledge Document",
-    "知识版本创建来源": "Knowledge Version Creation Source"
+    "飞书云文档与知识文档映射": "Mapping of FlyBird Cloud Document to Knowledge Document"
   },
   "fragments": {
     "'user','team','role'": "'User','team','role'",

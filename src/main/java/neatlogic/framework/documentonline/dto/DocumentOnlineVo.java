@@ -36,6 +36,7 @@ public class DocumentOnlineVo implements Serializable {
     private List<DocumentOnlineConfigVo> configList;
     @EntityField(name = "common.prefix", type = ApiParamType.STRING)
     private Integer prefix;
+    private List<DocumentOnlineVo> relatedDocumentList;
 
     public String getFileName() {
         return fileName;
@@ -91,5 +92,15 @@ public class DocumentOnlineVo implements Serializable {
 
     public void setPrefix(Integer prefix) {
         this.prefix = prefix;
+    }
+
+    /** 返回正文中引用的帮助文档。 */
+    public List<DocumentOnlineVo> getRelatedDocumentList() {
+        return relatedDocumentList;
+    }
+
+    /** 设置按正文引用顺序去重后的帮助文档。 */
+    public void setRelatedDocumentList(List<DocumentOnlineVo> relatedDocumentList) {
+        this.relatedDocumentList = relatedDocumentList;
     }
 }

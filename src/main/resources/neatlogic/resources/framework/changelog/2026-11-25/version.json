@@ -1,0 +1,20 @@
+{
+  "content": [
+    {
+      "type": "功能",
+      "detail": [
+        {
+          "msg": "页面右上角的问号可直达唯一关联文档或文档包中指定的主文档。关联多篇且没有唯一主文档时可在抽屉中选择，未匹配到文档时进入帮助中心首页。帮助中心下线关系维护页面。"
+        }
+      ]
+    },
+    {
+      "type": "升级须知",
+      "detail": [
+        {
+          "msg": "曾在帮助中心维护自定义文档关系的环境，升级前须从主库的 documentonline_config 表导出 file_path、module_group、menu、anchor_point，转换为对应文档包 documentonline-mapping.json 中的 filePath、moduleGroup、menu、anchorPoint。filePath 填写 JAR 内的实际资源路径，有 URL 转义时先还原。按文档路径、模块和路由合并，同一关系保留原数据库锚点。重新打包后与应用一并发布，使用外置 JAR 的环境须同时更新外置文档包。升级后仅加载文档包中的关系，未迁移的自定义关系将失效。"
+        }
+      ]
+    }
+  ]
+}

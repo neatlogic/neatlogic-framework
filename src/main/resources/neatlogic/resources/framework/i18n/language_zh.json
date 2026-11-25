@@ -22,7 +22,7 @@
       "name": "数据仓库管理权限"
     },
     "documentonline_config_modify": {
-      "description": "对模块和菜单绑定的在线帮助文档进行添加、移除等修改操作",
+      "description": "上传在线帮助文档 JAR、重新加载文档和导出文档映射",
       "name": "在线帮助文档配置管理权限"
     },
     "file_download": {

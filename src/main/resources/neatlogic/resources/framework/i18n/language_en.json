@@ -22,7 +22,7 @@
       "name": "Data Warehouse Management Permission"
     },
     "documentonline_config_modify": {
-      "description": "Add, remove, and otherwise modify online help documentation associated with modules and menus.",
+      "description": "Upload online help JARs, reload documents, and export document mappings.",
       "name": "Online Help Documentation Configuration Permission"
     },
     "file_download": {

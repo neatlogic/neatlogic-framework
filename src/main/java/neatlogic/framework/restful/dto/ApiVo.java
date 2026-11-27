@@ -413,7 +413,7 @@ public class ApiVo extends BasePageVo implements Serializable, Cloneable {
         }
         ApiHandlerVo apiHandlerVo = PrivateApiComponentFactory.getApiHandlerByHandler(handler);
         if (apiHandlerVo == null) {
-            return null;
+            return false;
         }
         isPrivate = apiHandlerVo.isPrivate();
         return isPrivate;
@@ -632,9 +632,9 @@ public class ApiVo extends BasePageVo implements Serializable, Cloneable {
     }
 
     public String getUrl() {
-        if (StringUtils.isBlank(url) && StringUtils.isNotBlank(type) && StringUtils.isNotBlank(token) && isPrivate != null) {
+        if (StringUtils.isBlank(url) && StringUtils.isNotBlank(type) && StringUtils.isNotBlank(token) && getIsPrivate() != null) {
             url = "api/" + ApiType.getUrlPre(type) + token;
-            if (!isPrivate) {
+            if (!getIsPrivate()) {
                 this.url = "public/" + url;
             }
         }
@@ -642,9 +642,9 @@ public class ApiVo extends BasePageVo implements Serializable, Cloneable {
     }
 
     public String getHelpUrl() {
-        if (StringUtils.isBlank(helpUrl) && StringUtils.isNotBlank(type) && StringUtils.isNotBlank(token) && isPrivate != null) {
+        if (StringUtils.isBlank(helpUrl) && StringUtils.isNotBlank(type) && StringUtils.isNotBlank(token) && getIsPrivate() != null) {
             helpUrl = "api/help/" + ApiType.getUrlPre(type) + token;
-            if (!isPrivate) {
+            if (!getIsPrivate()) {
                 helpUrl = "public/" + helpUrl;
             }
 

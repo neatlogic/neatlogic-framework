@@ -1345,7 +1345,9 @@
   "nfhc": {
     "heartbeatmanager": {
       "myinit": {
-        "startupfailureprompt": "启动失败，服务器ID:{0}已经被服务器({1})使用，请修改类路径下config/serverid.conf文件中数值"
+        "localipv4failure": "启动失败，无法获取本机IPv4地址，请检查网卡状态",
+        "localipv4empty": "启动失败，未获取到有效的本机IPv4地址，请检查网卡状态",
+        "startupfailureprompt": "启动失败，服务器ID:{0}已经被服务器({1})使用，当前服务器IP为({2})，请修改类路径下config/serverid.conf文件中数值"
       }
     }
   },

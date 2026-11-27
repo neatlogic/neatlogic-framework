@@ -35,6 +35,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.transaction.TransactionStatus;
 
 import javax.annotation.Resource;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.concurrent.Executors;
@@ -63,32 +67,8 @@ public class HeartbeatManager extends ModuleInitializedListenerBase {
     private static final Set<IHeartbreakHandler> set = new HashSet<>();
 
     public final void myInit() {
-        String ip = StringUtils.EMPTY;
-        if (Objects.equals(Config.SCHEDULE_SERVER_ID_CHECK_ENABLE(), 1)) {
-            String userFunctionValue = serverMapper.getUserFunctionValue(); // 获取到 root@192.168.8.240
-            if (StringUtils.isNotBlank(userFunctionValue)) {
-                int index = userFunctionValue.indexOf("@");
-                if (index != -1) {
-                    ip = userFunctionValue.substring(index + 1);
-                } else {
-                    ip = userFunctionValue;
-                }
-            }
-            if (Objects.equals(ip, "localhost")) {
-                ip = "127.0.0.1";
-            }
-            ServerClusterVo serverVo = serverMapper.getServerLockByServerId(Config.SCHEDULE_SERVER_ID);
-            if (serverVo != null && StringUtils.isNotBlank(serverVo.getIp())) {
-                String oldIp = serverVo.getIp();
-                if (Objects.equals(oldIp, "localhost")) {
-                    oldIp = "127.0.0.1";
-                }
-                if (!Objects.equals(oldIp, ip) && Objects.equals(serverVo.getStatus(), ServerClusterVo.STARTUP)) {
-                    System.err.println($.t("nfhc.heartbeatmanager.myinit.startupfailureprompt", Config.SCHEDULE_SERVER_ID, serverVo.getIp()));
-                    System.exit(1);
-                }
-            }
-        }
+        // 在修改服务器状态前完成地址采集和重复 ID 校验，采集失败时不写入任何节点数据。
+        String ip = getServerIp();
         // 服务器重启时，先重置与自己相关的数据
         getServerLock(Config.SCHEDULE_SERVER_ID);
         // 重新插入一条服务器信息
@@ -216,6 +196,93 @@ public class HeartbeatManager extends ModuleInitializedListenerBase {
         for (Entry<String, IHeartbreakHandler> entry : serverObserverMap.entrySet()) {
             set.add(entry.getValue());
         }
+    }
+
+    /**
+     * 保留原开关行为：仅启用服务器 ID 校验时采集并保存全部本地 IPv4。
+     */
+    String getServerIp() {
+        if (!Objects.equals(Config.SCHEDULE_SERVER_ID_CHECK_ENABLE(), 1)) {
+            return StringUtils.EMPTY;
+        }
+        Set<String> ipSet;
+        try {
+            // 去重并排序，保证多网卡返回顺序变化时存储结果保持稳定。
+            ipSet = new TreeSet<>(getLocalIpv4Addresses());
+        } catch (SocketException e) {
+            throw new IllegalStateException($.t("nfhc.heartbeatmanager.myinit.localipv4failure"), e);
+        }
+        if (ipSet.isEmpty()) {
+            // 不用数据库所见地址或空字符串降级，避免绕过正在运行节点的地址校验。
+            throw new IllegalStateException($.t("nfhc.heartbeatmanager.myinit.localipv4empty"));
+        }
+        String ip = StringUtils.join(ipSet, ",");
+        ServerClusterVo serverVo = serverMapper.getServerLockByServerId(Config.SCHEDULE_SERVER_ID);
+        if (serverVo != null && Objects.equals(serverVo.getStatus(), ServerClusterVo.STARTUP)
+                && StringUtils.isNotBlank(serverVo.getIp()) && !isSameServerIp(serverVo.getIp(), ipSet)) {
+            System.err.println($.t("nfhc.heartbeatmanager.myinit.startupfailureprompt", Config.SCHEDULE_SERVER_ID, serverVo.getIp(), ip));
+            System.exit(1);
+        }
+        return ip;
+    }
+
+    /**
+     * 新旧地址只要存在完整 IPv4 交集即可识别；旧单值还需兼容 SELECT USER() 得到的地址。
+     */
+    boolean isSameServerIp(String oldIp, Set<String> localIpSet) {
+        for (String address : StringUtils.split(oldIp, ',')) {
+            if (localIpSet.contains(normalizeLegacyIp(address))) {
+                return true;
+            }
+        }
+        // 多地址记录不再回退数据库地址；单网卡新记录与历史单值无法区分，均使用此兼容规则。
+        if (oldIp.contains(",")) {
+            return false;
+        }
+        String userFunctionValue = serverMapper.getUserFunctionValue();
+        if (StringUtils.isBlank(userFunctionValue)) {
+            return false;
+        }
+        int index = userFunctionValue.indexOf("@");
+        String legacyIp = index == -1 ? userFunctionValue : userFunctionValue.substring(index + 1);
+        return Objects.equals(normalizeLegacyIp(oldIp), normalizeLegacyIp(legacyIp));
+    }
+
+    /** 兼容历史数据库连接中记录的 localhost，同时忽略地址两侧空白。 */
+    private String normalizeLegacyIp(String ip) {
+        String normalizedIp = StringUtils.trimToEmpty(ip);
+        return Objects.equals(normalizedIp, "localhost") ? "127.0.0.1" : normalizedIp;
+    }
+
+    /** 采集已启用网卡上的有效 IPv4；调用者负责去重及空列表、采集异常的启动校验。 */
+    List<String> getLocalIpv4Addresses() throws SocketException {
+        List<String> ipList = new ArrayList<>();
+        Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+        if (interfaces == null) {
+            return ipList;
+        }
+        while (interfaces.hasMoreElements()) {
+            NetworkInterface networkInterface = interfaces.nextElement();
+            // 排除未启用、回环及虚拟子接口
+            if (!networkInterface.isUp()
+                    || networkInterface.isLoopback()
+                    || networkInterface.isVirtual()) {
+                continue;
+            }
+            Enumeration<InetAddress> addresses = networkInterface.getInetAddresses();
+            while (addresses.hasMoreElements()) {
+                InetAddress address = addresses.nextElement();
+                // 只获取有效的 IPv4 地址
+                if (address instanceof Inet4Address
+                        && !address.isLoopbackAddress()
+                        && !address.isLinkLocalAddress()
+                        && !address.isAnyLocalAddress()) {
+                    ipList.add(address.getHostAddress());
+                }
+            }
+        }
+        ipList.sort(String::compareTo);
+        return ipList;
     }
 
 }

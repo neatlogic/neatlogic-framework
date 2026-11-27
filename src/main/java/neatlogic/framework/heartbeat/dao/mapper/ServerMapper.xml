@@ -92,7 +92,8 @@
         WHERE `server_id` = #{value}
     </update>
 
-    <update id="updateServerHeartbeatTimeAndServerGroupByServerId" parameterType="java.lang.Integer">
+    <!-- 多个 @Param 参数包含整数节点 ID 和字符串分组，按 Map 解析以避免分组被错误绑定为整数。 -->
+    <update id="updateServerHeartbeatTimeAndServerGroupByServerId" parameterType="map">
         UPDATE `server_status`
         SET `status`         = 'startup',
             `server_group` = #{serverGroup},
@@ -126,6 +127,20 @@
         VALUES (#{serverId}, #{startTime}, NOW(3))
         ON DUPLICATE KEY UPDATE `heartbeat_time` = NOW(3)
     </insert>
+
+    <!-- 主库切换会挂起外层事务，使用条件删除原子校验状态，避免误删已恢复心跳的节点。 -->
+    <delete id="deleteStoppedServerByServerId" parameterType="java.lang.Integer">
+        DELETE FROM `server_status`
+        WHERE `server_id` = #{serverId}
+          AND `status` = 'stop'
+    </delete>
+
+    <!-- MEMORY 表不支持事务，独立清理双向计数；节点已重新注册时保留新计数。 -->
+    <delete id="deleteCounterByServerId" parameterType="java.lang.Integer">
+        DELETE FROM `server_counter`
+        WHERE (`from_server_id` = #{serverId} OR `to_server_id` = #{serverId})
+          AND NOT EXISTS (SELECT 1 FROM `server_status` WHERE `server_id` = #{serverId})
+    </delete>
 
     <delete id="deleteCounterByToServerId" parameterType="java.lang.Integer">
         DELETE

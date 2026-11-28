@@ -35,10 +35,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.transaction.TransactionStatus;
 
 import javax.annotation.Resource;
-import java.net.Inet4Address;
-import java.net.InetAddress;
-import java.net.NetworkInterface;
-import java.net.SocketException;
+import java.io.IOException;
+import java.net.*;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.concurrent.Executors;
@@ -199,13 +197,12 @@ public class HeartbeatManager extends ModuleInitializedListenerBase {
     }
 
     /** 每次启动都采集 IP，配置开关只控制重复服务器 ID 校验。 */
-    String getServerIp() {
-        List<String> ipList = getLocalIpv4Addresses();
-        String ip = String.join(",", ipList);
+    private String getServerIp() {
+        String ip = getLocalIpByRemoteHost(Config.DB_HOST(), Config.DB_PORT());
         if (Config.SCHEDULE_SERVER_ID_CHECK_ENABLE() == 1) {
             ServerClusterVo serverVo = serverMapper.getServerLockByServerId(Config.SCHEDULE_SERVER_ID);
             if (serverVo != null && ServerClusterVo.STARTUP.equals(serverVo.getStatus())
-                    && StringUtils.isNotBlank(serverVo.getIp()) && !isSameServerIp(serverVo.getIp(), ip, ipList)) {
+                    && StringUtils.isNotBlank(serverVo.getIp()) && !Objects.equals(serverVo.getIp(), ip)) {
                 System.err.println($.t("nfhc.heartbeatmanager.myinit.startupfailureprompt", Config.SCHEDULE_SERVER_ID, serverVo.getIp(), ip));
                 System.exit(1);
             }
@@ -213,45 +210,18 @@ public class HeartbeatManager extends ModuleInitializedListenerBase {
         return ip;
     }
 
-    /** 多 IP 必须与存储格式完全一致，旧单 IP 必须是本机列表中的完整地址。 */
-    boolean isSameServerIp(String oldIp, String ip, List<String> ipList) {
-        return oldIp.contains(",") ? oldIp.equals(ip) : ipList.contains(oldIp);
-    }
-
-    /** 采集启用网卡上的有效 IPv4，枚举失败交给注册流程处理。 */
-    List<String> getLocalIpv4Addresses() {
-        List<String> ipList = new ArrayList<>();
+    private String getLocalIpByRemoteHost(String remoteHost, int remotePort) {
         try {
-            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-            if (interfaces != null) {
-                Set<String> ipSet = new HashSet<>();
-                while (interfaces.hasMoreElements()) {
-                    NetworkInterface networkInterface = interfaces.nextElement();
-                    // 排除未启用、回环及虚拟子接口。
-                    if (!networkInterface.isUp() || networkInterface.isLoopback() || networkInterface.isVirtual()) {
-                        continue;
-                    }
-                    Enumeration<InetAddress> addresses = networkInterface.getInetAddresses();
-                    while (addresses.hasMoreElements()) {
-                        InetAddress address = addresses.nextElement();
-                        // 注册地址排除回环、链路本地、未指定、组播及有限广播地址。
-                        if (address instanceof Inet4Address
-                                && !address.isLoopbackAddress()
-                                && !address.isLinkLocalAddress()
-                                && !address.isAnyLocalAddress()
-                                && !address.isMulticastAddress()
-                                && !"255.255.255.255".equals(address.getHostAddress())) {
-                            ipSet.add(address.getHostAddress());
-                        }
-                    }
-                }
-                ipList.addAll(ipSet);
-                ipList.sort(String::compareTo);
+            InetAddress remoteAddress = InetAddress.getByName(remoteHost);
+            try (DatagramSocket socket = new DatagramSocket()) {
+                socket.connect(remoteAddress, remotePort);
+                InetAddress localAddress = socket.getLocalAddress();
+                return localAddress.getHostAddress();
             }
-        } catch (SocketException e) {
+        } catch (IOException e) {
             logger.error(e.getMessage(), e);
         }
-        return ipList;
+        return StringUtils.EMPTY;
     }
 
 }

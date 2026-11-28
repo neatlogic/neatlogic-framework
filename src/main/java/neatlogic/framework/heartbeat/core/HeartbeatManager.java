@@ -196,7 +196,7 @@ public class HeartbeatManager extends ModuleInitializedListenerBase {
         }
     }
 
-    /** 每次启动都采集 IP，配置开关只控制重复服务器 ID 校验。 */
+    /** 每次启动获取到 db.host/db.port 的本机路由单 IP，配置开关只控制重复服务器 ID 校验。 */
     private String getServerIp() {
         String ip = getLocalIpByRemoteHost(Config.DB_HOST(), Config.DB_PORT());
         if (Config.SCHEDULE_SERVER_ID_CHECK_ENABLE() == 1) {
@@ -210,11 +210,16 @@ public class HeartbeatManager extends ModuleInitializedListenerBase {
         return ip;
     }
 
+    /**
+     * 获取到指定目标的本机路由单 IP，允许 IPv4、IPv6 及回环地址。
+     * UDP connect 只用于选择路由，不发送 UDP 数据报，不要求目标端口监听，也不验证 MySQL 连通性。
+     */
     private String getLocalIpByRemoteHost(String remoteHost, int remotePort) {
         try {
             InetAddress remoteAddress = InetAddress.getByName(remoteHost);
             try (DatagramSocket socket = new DatagramSocket()) {
-                socket.connect(remoteAddress, remotePort);
+                // SocketAddress 重载直接抛出 SocketException，可被 IOException 捕获，避免包装为 UncheckedIOException 后漏捕。
+                socket.connect(new InetSocketAddress(remoteAddress, remotePort));
                 InetAddress localAddress = socket.getLocalAddress();
                 return localAddress.getHostAddress();
             }

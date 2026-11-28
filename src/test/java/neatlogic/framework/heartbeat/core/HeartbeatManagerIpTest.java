@@ -8,198 +8,272 @@ import neatlogic.framework.heartbeat.dao.mapper.ServerMapper;
 import neatlogic.framework.heartbeat.dto.ServerClusterVo;
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
-import java.net.SocketException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
-import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.function.IntFunction;
 
 import static org.junit.Assert.*;
 
-/** 验证多网卡注册、历史 IP 兼容，以及采集失败时节点数据不会被修改。 */
+/** 使用本机 UDP 路由和只读 Mapper 验证注册 IP，不依赖外网、DNS 或数据库。 */
 public class HeartbeatManagerIpTest {
-    private final TestHeartbeatManager manager = new TestHeartbeatManager();
-    private Field checkEnableField;
+    private static final String REGISTERED_IP = "127.0.0.1";
+    private static final String INVALID_HOST = "[invalid]";
+    private static final int REMOTE_PORT = 3306;
+    private static final int PROBE_SERVER_ID = 874321;
+    private static final String CONFLICTING_IP = "192.0.2.20";
+    private static final String OLD_MULTIPLE_IPS = REGISTERED_IP + "," + CONFLICTING_IP;
+
+    @Rule
+    public final TemporaryFolder temporaryFolder = new TemporaryFolder();
+
+    private final HeartbeatManager manager = new HeartbeatManager();
+    private String originalDbHost;
+    private Integer originalDbPort;
     private int originalCheckEnable;
     private ServerClusterVo storedServer;
-    private String userFunctionValue;
-    private int mapperCalls;
-    private int legacyLookupCalls;
+    private int lookupCalls;
 
-    /** 使用只读 Mapper 替身，任意意外的数据库写入都会立即使测试失败。 */
+    /** 原配置仅保存在内存中，测试使用本机字面量地址和禁止写入的 Mapper。 */
     @Before
     public void setUp() throws Exception {
-        checkEnableField = Config.class.getDeclaredField("SCHEDULE_SERVER_ID_CHECK_ENABLE");
-        checkEnableField.setAccessible(true);
-        originalCheckEnable = checkEnableField.getInt(null);
-        checkEnableField.setInt(null, 1);
+        originalDbHost = (String) configField("DB_HOST").get(null);
+        originalDbPort = (Integer) configField("DB_PORT").get(null);
+        originalCheckEnable = Config.SCHEDULE_SERVER_ID_CHECK_ENABLE();
+        setDbEndpoint(REGISTERED_IP);
+        setCheckEnable(1);
+        setMapper(manager, serverId -> {
+            assertEquals(Config.SCHEDULE_SERVER_ID, serverId);
+            lookupCalls++;
+            return storedServer;
+        });
+    }
+
+    /** 无论断言是否成功均恢复配置，不输出或持久化原始值。 */
+    @After
+    public void tearDown() throws Exception {
+        try {
+            configField("DB_HOST").set(null, originalDbHost);
+        } finally {
+            try {
+                configField("DB_PORT").set(null, originalDbPort);
+            } finally {
+                setCheckEnable(originalCheckEnable);
+            }
+        }
+    }
+
+    /** UDP connect 只选择本机路由，不发送数据，也不要求目标端口存在监听服务。 */
+    @Test
+    public void resolvesLocalAddressThroughLoopbackRoute() throws Exception {
+        assertEquals(REGISTERED_IP, invokePrivate(manager, "getLocalIpByRemoteHost",
+                new Class<?>[]{String.class, int.class}, REGISTERED_IP, REMOTE_PORT));
+        assertEquals(0, lookupCalls);
+    }
+
+    /** 非法 IPv6 字面量在解析阶段直接失败，不发起 DNS 查询，并由生产方法返回空 IP。 */
+    @Test
+    public void invalidAddressLiteralReturnsEmptyIp() throws Exception {
+        assertEquals("", invokePrivate(manager, "getLocalIpByRemoteHost",
+                new Class<?>[]{String.class, int.class}, INVALID_HOST, REMOTE_PORT));
+        assertEquals(0, lookupCalls);
+    }
+
+    /** 关闭校验仍获取真实路由地址，但不查询可能冲突的运行节点。 */
+    @Test
+    public void disabledCheckResolvesAddressWithoutLookingUpServer() throws Exception {
+        setCheckEnable(0);
+        storedServer = server(ServerClusterVo.STARTUP, CONFLICTING_IP);
+        assertEquals(REGISTERED_IP, invokePrivate(manager, "getServerIp", new Class<?>[0]));
+        assertEquals(0, lookupCalls);
+    }
+
+    /** 开启校验时，已有运行节点的 IP 与路由出口地址完全相同才匹配。 */
+    @Test
+    public void enabledCheckAcceptsIdenticalSingleAddress() throws Exception {
+        storedServer = server(ServerClusterVo.STARTUP, REGISTERED_IP);
+        assertEquals(REGISTERED_IP, invokePrivate(manager, "getServerIp", new Class<?>[0]));
+        assertEquals(1, lookupCalls);
+    }
+
+    /** 首次注册、停机记录及空白旧 IP，在路由成功或返回空 IP 时都不会触发冲突。 */
+    @Test
+    public void permitsMissingStoppedAndBlankRecordsWithEitherRouteResult() throws Exception {
+        for (String host : List.of(REGISTERED_IP, INVALID_HOST)) {
+            setDbEndpoint(host);
+            String expectedIp = REGISTERED_IP.equals(host) ? REGISTERED_IP : "";
+            for (ServerClusterVo record : Arrays.asList(null, server(ServerClusterVo.STOP, CONFLICTING_IP),
+                    server(ServerClusterVo.STARTUP, null), server(ServerClusterVo.STARTUP, " "))) {
+                storedServer = record;
+                assertEquals(expectedIp, invokePrivate(manager, "getServerIp", new Class<?>[0]));
+            }
+        }
+        assertEquals(8, lookupCalls);
+    }
+
+    /** 校验关闭时，真实地址解析失败返回空 IP，且不会查询已有运行节点。 */
+    @Test
+    public void disabledCheckPermitsEmptyIpWithoutLookingUpServer() throws Exception {
+        setDbEndpoint(INVALID_HOST);
+        setCheckEnable(0);
+        storedServer = server(ServerClusterVo.STARTUP, CONFLICTING_IP);
+        assertEquals("", invokePrivate(manager, "getServerIp", new Class<?>[0]));
+        assertEquals(0, lookupCalls);
+    }
+
+    /** 不同单 IP、包含当前地址的旧多 IP 和 localhost 文本都不等于实际路由地址。 */
+    @Test
+    public void exitsBeforeRegistrationForMismatchedRunningNodeAddresses() throws Exception {
+        assertConflictExit("different", CONFLICTING_IP, REGISTERED_IP);
+        assertConflictExit("multiple", OLD_MULTIPLE_IPS, REGISTERED_IP);
+        assertConflictExit("localhost", "localhost", REGISTERED_IP);
+    }
+
+    /** 获取 IP 失败后仍校验已有运行节点的非空地址，不能以空结果绕过冲突检查。 */
+    @Test
+    public void emptyLocalIpStillConflictsWithRunningNodeAddress() throws Exception {
+        assertConflictExit("empty", CONFLICTING_IP, "");
+    }
+
+    /** 独立 IPv4-only JVM 对 IPv6 回环地址连接失败，验证真实 SocketException 被捕获。 */
+    @Test
+    public void socketConnectionFailureReturnsEmptyIp() throws Exception {
+        String output = runProbe("socketFailure", 0, "-Djava.net.preferIPv4Stack=true");
+        assertTrue(output, output.contains("java.net.SocketException"));
+        assertTrue(output, output.contains("SOCKET_FAILURE_RETURNED_EMPTY_IP"));
+    }
+
+    /** 在独立 JVM 调用真实 myInit，验证冲突时退出且没有执行节点或计数器写入。 */
+    private void assertConflictExit(String scenario, String oldIp, String localIp) throws Exception {
+        String output = runProbe(scenario, 1);
+        assertTrue(output, output.contains("CHECKED_EXISTING_SERVER"));
+        assertTrue(output, output.contains(String.valueOf(PROBE_SERVER_ID)) && output.contains("(" + oldIp + ")")
+                && output.contains("(" + localIp + ")"));
+    }
+
+    /** 使用 JDK 参数文件避免 Windows 长类路径限制，各场景独立保存临时输出。 */
+    private String runProbe(String scenario, int expectedExitCode, String... jvmOptions) throws Exception {
+        Path argumentFile = temporaryFolder.newFile("java-" + scenario + ".args").toPath();
+        Path outputFile = temporaryFolder.newFile("startup-" + scenario + ".log").toPath();
+        String classPath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+        List<String> arguments = new ArrayList<>();
+        arguments.add("-Dfile.encoding=UTF-8");
+        arguments.addAll(Arrays.asList(jvmOptions));
+        arguments.add("-cp");
+        arguments.add("\"" + classPath.replace("\\", "\\\\").replace("\"", "\\\"") + "\"");
+        arguments.add(RouteProbe.class.getName());
+        arguments.add(scenario);
+        Files.write(argumentFile, arguments);
+        Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "@" + argumentFile)
+                .redirectErrorStream(true).redirectOutput(outputFile.toFile()).start();
+        try {
+            assertTrue("心跳路由子进程未在限时内退出", process.waitFor(30, TimeUnit.SECONDS));
+            String output = Files.readString(outputFile);
+            assertEquals(output, expectedExitCode, process.exitValue());
+            assertFalse(output, output.contains("AssertionError") || output.contains("Exception in thread"));
+            return output;
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly();
+                process.waitFor(5, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    /** 子进程覆盖真实路由失败或启动冲突，禁止通过替身跳过被测生产方法。 */
+    public static final class RouteProbe {
+        /** 冲突场景只允许查询一次旧节点；异常场景只有生产方法确实返回空 IP 才输出成功标记。 */
+        public static void main(String[] args) throws Exception {
+            HeartbeatManager manager = new HeartbeatManager();
+            if ("socketFailure".equals(args[0])) {
+                assertEquals("", invokePrivate(manager, "getLocalIpByRemoteHost",
+                        new Class<?>[]{String.class, int.class}, "::1", REMOTE_PORT));
+                System.out.println("SOCKET_FAILURE_RETURNED_EMPTY_IP");
+                return;
+            }
+            Config.SCHEDULE_SERVER_ID = PROBE_SERVER_ID;
+            setCheckEnable(1);
+            setDbEndpoint("empty".equals(args[0]) ? INVALID_HOST : REGISTERED_IP);
+            String oldIp = "multiple".equals(args[0]) ? OLD_MULTIPLE_IPS
+                    : "localhost".equals(args[0]) ? "localhost" : CONFLICTING_IP;
+            int[] lookupCalls = {0};
+            setMapper(manager, serverId -> {
+                assertEquals(PROBE_SERVER_ID, serverId);
+                assertEquals(1, ++lookupCalls[0]);
+                System.out.println("CHECKED_EXISTING_SERVER");
+                return server(ServerClusterVo.STARTUP, oldIp);
+            });
+            manager.myInit();
+            throw new AssertionError("Conflicting server ID allowed initialization to continue");
+        }
+    }
+
+    /** 仅在测试内反射调用私有方法，解除反射包装以保留实际异常类型。 */
+    private static String invokePrivate(HeartbeatManager target, String name, Class<?>[] parameterTypes, Object... args) throws Exception {
+        Method method = HeartbeatManager.class.getDeclaredMethod(name, parameterTypes);
+        method.setAccessible(true);
+        try {
+            return (String) method.invoke(target, args);
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof Exception) {
+                throw (Exception) cause;
+            }
+            if (cause instanceof Error) {
+                throw (Error) cause;
+            }
+            throw new AssertionError(cause);
+        }
+    }
+
+    /** 访问配置字段以临时替换路由目标，生产配置文件保持不变。 */
+    private static Field configField(String name) throws ReflectiveOperationException {
+        Field field = Config.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
+    }
+
+    /** 设置仅用于测试的远端地址和合法端口，不建立数据库连接。 */
+    private static void setDbEndpoint(String host) throws ReflectiveOperationException {
+        configField("DB_HOST").set(null, host);
+        configField("DB_PORT").set(null, REMOTE_PORT);
+    }
+
+    /** 临时切换重复服务器 ID 校验开关。 */
+    private static void setCheckEnable(int value) throws ReflectiveOperationException {
+        configField("SCHEDULE_SERVER_ID_CHECK_ENABLE").setInt(null, value);
+    }
+
+    /** 禁止任何未预期的 Mapper 调用，包括旧数据库地址查询及节点写入。 */
+    private static void setMapper(HeartbeatManager manager, IntFunction<ServerClusterVo> lookup) throws ReflectiveOperationException {
         ServerMapper mapper = (ServerMapper) Proxy.newProxyInstance(ServerMapper.class.getClassLoader(),
                 new Class<?>[]{ServerMapper.class}, (proxy, method, args) -> {
-                    mapperCalls++;
                     if (method.getName().equals("getServerLockByServerId")) {
-                        return storedServer;
-                    }
-                    if (method.getName().equals("getUserFunctionValue")) {
-                        legacyLookupCalls++;
-                        return userFunctionValue;
+                        return lookup.apply((Integer) args[0]);
                     }
                     throw new AssertionError("Unexpected database operation: " + method.getName());
                 });
-        Field mapperField = HeartbeatManager.class.getDeclaredField("serverMapper");
-        mapperField.setAccessible(true);
-        mapperField.set(manager, mapper);
+        Field field = HeartbeatManager.class.getDeclaredField("serverMapper");
+        field.setAccessible(true);
+        field.set(manager, mapper);
     }
 
-    /** 恢复配置静态值，避免影响同一 JVM 内的其他测试。 */
-    @After
-    public void tearDown() throws Exception {
-        checkEnableField.setInt(null, originalCheckEnable);
-    }
-
-    /** 所有地址均被保存，去重和排序后仍可超过历史列长，不能静默截断。 */
-    @Test
-    public void collectsAllAddressesInStableOrderWithoutTruncation() {
-        manager.addresses = Arrays.asList("192.168.100.106", "192.168.100.101", "192.168.100.105",
-                "192.168.100.103", "192.168.100.102", "192.168.100.104", "192.168.100.101");
-        String result = manager.getServerIp();
-        assertEquals("192.168.100.101,192.168.100.102,192.168.100.103,192.168.100.104,192.168.100.105,192.168.100.106", result);
-        assertTrue(result.length() > 50);
-        assertEquals(0, legacyLookupCalls);
-    }
-
-    /** 多网卡增减或顺序变化仍可通过完整地址交集识别，旧单 IP 也按同一规则识别。 */
-    @Test
-    public void acceptsOldSingleAddressAndOverlappingAddressLists() {
-        for (String oldIp : Arrays.asList("192.168.1.8", "192.168.1.8,10.1.1.1", " 10.1.1.1 , 192.168.1.8 , ")) {
-            storedServer = server(ServerClusterVo.STARTUP, oldIp);
-            assertEquals("10.0.0.12,192.168.1.8", manager.getServerIp());
-        }
-        assertEquals(0, legacyLookupCalls);
-    }
-
-    /** 新多 IP 记录没有交集时不得使用数据库可见地址绕过校验。 */
-    @Test
-    public void rejectsDisjointAddressListsWithoutLegacyLookup() {
-        userFunctionValue = "root@172.16.0.1";
-        assertFalse(manager.isSameServerIp("172.16.0.1,172.16.0.2", Set.of("10.0.0.12", "192.168.1.8")));
-        assertEquals(0, mapperCalls);
-    }
-
-    /** 地址校验不使用子串，避免把 10.0.0.1 误认成 10.0.0.10。 */
-    @Test
-    public void rejectsPartialAddressMatches() {
-        assertFalse(manager.isSameServerIp("10.0.0.1", Set.of("10.0.0.10")));
-        assertEquals(1, legacyLookupCalls);
-    }
-
-    /** 历史 localhost 和 127.0.0.1 可互相识别，注册值仍只使用本机网卡地址。 */
-    @Test
-    public void migratesLegacyLoopbackAliasesToLocalAddressList() {
-        for (String[] pair : new String[][]{{"localhost", "root@127.0.0.1"}, {"127.0.0.1", "root@localhost"}}) {
-            storedServer = server(ServerClusterVo.STARTUP, pair[0]);
-            userFunctionValue = pair[1];
-            assertEquals("10.0.0.12,192.168.1.8", manager.getServerIp());
-        }
-        assertEquals(2, legacyLookupCalls);
-    }
-
-    /** 历史 NAT 地址和主机名单值可按原 USER() 结果识别，兼容没有 @ 的结果。 */
-    @Test
-    public void migratesLegacyDatabaseVisibleAddressAndHostname() {
-        for (String[] pair : new String[][]{{"203.0.113.7", "root@203.0.113.7"}, {"app-host", "root@app-host"}, {"app-host", "app-host"}}) {
-            storedServer = server(ServerClusterVo.STARTUP, pair[0]);
-            userFunctionValue = pair[1];
-            assertEquals("10.0.0.12,192.168.1.8", manager.getServerIp());
-        }
-        assertEquals(3, legacyLookupCalls);
-    }
-
-    /** 旧单值与本机及 USER() 均不一致时应拒绝，空 USER() 也不能放行。 */
-    @Test
-    public void rejectsUnrelatedOrEmptyLegacyAddress() {
-        for (String value : Arrays.asList("root@172.16.0.2", "", null)) {
-            userFunctionValue = value;
-            assertFalse(manager.isSameServerIp("172.16.0.1", Set.of("10.0.0.12")));
-        }
-        assertEquals(3, legacyLookupCalls);
-    }
-
-    /** 首次注册、已停机节点及历史空 IP 不需要进行数据库旧值兜底。 */
-    @Test
-    public void allowsMissingStoppedAndBlankIpRecords() {
-        for (ServerClusterVo record : Arrays.asList(null, server(ServerClusterVo.STOP, "172.16.0.1"),
-                server(ServerClusterVo.STARTUP, null), server(ServerClusterVo.STARTUP, " "))) {
-            storedServer = record;
-            assertEquals("10.0.0.12,192.168.1.8", manager.getServerIp());
-        }
-        assertEquals(0, legacyLookupCalls);
-    }
-
-    /** 关闭校验时仍保留历史空 IP 行为，且完全不采集网卡、不查询旧 IP。 */
-    @Test
-    public void disabledCheckDoesNotCollectOrQueryAddresses() throws Exception {
-        checkEnableField.setInt(null, 0);
-        manager.failure = new SocketException("Enumeration must not run");
-        assertEquals("", manager.getServerIp());
-        assertEquals(0, manager.collectionCalls);
-        assertEquals(0, mapperCalls);
-    }
-
-    /** 空地址必须在重置节点和注册之前失败，不允许查询 USER() 代替本机地址。 */
-    @Test
-    public void emptyLocalAddressesFailBeforeAnyDatabaseOperation() {
-        manager.addresses = Collections.emptyList();
-        try {
-            manager.myInit();
-            fail("Empty local IPv4 addresses must reject startup");
-        } catch (IllegalStateException expected) {
-            assertNotNull(expected.getMessage());
-            assertNull(expected.getCause());
-        }
-        assertEquals(1, manager.collectionCalls);
-        assertEquals(0, mapperCalls);
-    }
-
-    /** 网卡枚举异常保留根因，并在任何数据库操作、定时心跳启动之前终止初始化。 */
-    @Test
-    public void socketFailureRetainsCauseAndDoesNotTouchDatabase() {
-        manager.failure = new SocketException("Network enumeration failed");
-        try {
-            manager.myInit();
-            fail("SocketException must reject startup");
-        } catch (IllegalStateException expected) {
-            assertSame(manager.failure, expected.getCause());
-        }
-        assertEquals(1, manager.collectionCalls);
-        assertEquals(0, mapperCalls);
-    }
-
-    /** 创建历史节点输入，只提供本次校验关注的状态和 IP。 */
-    private ServerClusterVo server(String status, String ip) {
+    /** 只构造注册校验所需的旧节点状态和 IP。 */
+    private static ServerClusterVo server(String status, String ip) {
         ServerClusterVo server = new ServerClusterVo();
         server.setStatus(status);
         server.setIp(ip);
         return server;
-    }
-
-    /** 用固定网卡结果代替操作系统枚举，测试不依赖执行机器的真实网络配置。 */
-    private static final class TestHeartbeatManager extends HeartbeatManager {
-        private List<String> addresses = Arrays.asList("192.168.1.8", "10.0.0.12");
-        private SocketException failure;
-        private int collectionCalls;
-
-        /** 可模拟空列表和枚举失败，确保异常发生在完整 myInit 调用链的采集步骤。 */
-        @Override
-        List<String> getLocalIpv4Addresses() throws SocketException {
-            collectionCalls++;
-            if (failure != null) {
-                throw failure;
-            }
-            return addresses;
-        }
     }
 }

@@ -3,19 +3,32 @@
  */
 package neatlogic.framework.heartbeat.core;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
+import ch.qos.logback.core.read.ListAppender;
 import neatlogic.framework.common.config.Config;
 import neatlogic.framework.heartbeat.dao.mapper.ServerMapper;
 import neatlogic.framework.heartbeat.dto.ServerClusterVo;
 import org.junit.After;
+import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.slf4j.LoggerFactory;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -26,19 +39,22 @@ import java.util.function.IntFunction;
 
 import static org.junit.Assert.*;
 
-/** 使用本机 UDP 路由和只读 Mapper 验证注册 IP，不依赖外网、DNS 或数据库。 */
+/** 使用合成 JDBC URL、本机 UDP 路由和只读 Mapper 验证注册 IP，不依赖外网、外部 DNS 或数据库。 */
 public class HeartbeatManagerIpTest {
     private static final String REGISTERED_IP = "127.0.0.1";
-    private static final String INVALID_HOST = "[invalid]";
+    private static final String INVALID_HOST = "[::invalid]";
     private static final int REMOTE_PORT = 3306;
     private static final int PROBE_SERVER_ID = 874321;
     private static final String CONFLICTING_IP = "192.0.2.20";
     private static final String OLD_MULTIPLE_IPS = REGISTERED_IP + "," + CONFLICTING_IP;
+    private static final String IPV6_JDBC_URL = "jdbc:mysql://[::1]:3306/heartbeat_test";
+    private static final String INVALID_JDBC_URL = "jdbc:mysql://127.0.0.1:invalid/heartbeat_test";
 
     @Rule
     public final TemporaryFolder temporaryFolder = new TemporaryFolder();
 
     private final HeartbeatManager manager = new HeartbeatManager();
+    private String originalDbUrl;
     private String originalDbHost;
     private Integer originalDbPort;
     private int originalCheckEnable;
@@ -48,9 +64,13 @@ public class HeartbeatManagerIpTest {
     /** 原配置仅保存在内存中，测试使用本机字面量地址和禁止写入的 Mapper。 */
     @Before
     public void setUp() throws Exception {
+        originalDbUrl = (String) configField("DB_URL").get(null);
         originalDbHost = (String) configField("DB_HOST").get(null);
         originalDbPort = (Integer) configField("DB_PORT").get(null);
         originalCheckEnable = Config.SCHEDULE_SERVER_ID_CHECK_ENABLE();
+        // 旧字段固定为安全回环目标；若错误回退，非法 URL 用例会得到非空 IP 并失败。
+        configField("DB_HOST").set(null, REGISTERED_IP);
+        configField("DB_PORT").set(null, REMOTE_PORT);
         setDbEndpoint(REGISTERED_IP);
         setCheckEnable(1);
         setMapper(manager, serverId -> {
@@ -64,14 +84,135 @@ public class HeartbeatManagerIpTest {
     @After
     public void tearDown() throws Exception {
         try {
-            configField("DB_HOST").set(null, originalDbHost);
+            configField("DB_URL").set(null, originalDbUrl);
         } finally {
             try {
-                configField("DB_PORT").set(null, originalDbPort);
+                configField("DB_HOST").set(null, originalDbHost);
             } finally {
-                setCheckEnable(originalCheckEnable);
+                try {
+                    configField("DB_PORT").set(null, originalDbPort);
+                } finally {
+                    setCheckEnable(originalCheckEnable);
+                }
             }
         }
+    }
+
+    /** 普通 URL 的显式端口、默认端口、查询参数及主机专属参数都应指向正确路由。 */
+    @Test
+    public void resolvesSupportedSingleHostJdbcUrlForms() throws Exception {
+        setCheckEnable(0);
+        for (String url : List.of(
+                "jdbc:mysql://127.0.0.1:13306/heartbeat_test",
+                "jdbc:mysql://127.0.0.1/heartbeat_test",
+                "jdbc:mysql://127.0.0.1:13306/heartbeat_test?useSSL=false&serverTimezone=Asia%2FShanghai",
+                "jdbc:mysql://address=(host=127.0.0.1)(port=13306)/heartbeat_test")) {
+            setJdbcUrl(url);
+            assertEquals(REGISTERED_IP, invokePrivate(manager, "getServerIp", new Class<?>[0]));
+        }
+        // 缺省主机遵循驱动的 localhost 规则，预期地址由本机同一目标路由独立获得。
+        String localhostIp = invokePrivate(manager, "getLocalIpByRemoteHost",
+                new Class<?>[]{String.class, int.class}, "localhost", REMOTE_PORT);
+        assertFalse(localhostIp.isEmpty());
+        setJdbcUrl("jdbc:mysql:///heartbeat_test");
+        assertEquals(localhostIp, invokePrivate(manager, "getServerIp", new Class<?>[0]));
+        assertEquals(0, lookupCalls);
+    }
+
+    /** 三种多主机类型固定取首项 IPv4 回环，后续 IPv6 回环不得被当作实际目标。 */
+    @Test
+    public void supportedMultipleHostUrlsUseFirstHost() throws Exception {
+        setCheckEnable(0);
+        for (String prefix : List.of("jdbc:mysql://", "jdbc:mysql:loadbalance://", "jdbc:mysql:replication://")) {
+            setJdbcUrl(prefix + "127.0.0.1:13306,[::1]:3306/heartbeat_test");
+            assertEquals(REGISTERED_IP, invokePrivate(manager, "getServerIp", new Class<?>[0]));
+        }
+        assertEquals(0, lookupCalls);
+    }
+
+    /** 空、非法、非支持协议或越界端口均使用空 IP，禁止回退到旧 host/port 配置。 */
+    @Test
+    public void invalidOrUnsupportedJdbcUrlsReturnEmptyIp() throws Exception {
+        setCheckEnable(0);
+        for (String url : Arrays.asList(null, "", " ", "invalid-url", INVALID_JDBC_URL,
+                "jdbc:mysql://127.0.0.1:0/heartbeat_test",
+                "jdbc:mysql://127.0.0.1:65536/heartbeat_test",
+                "jdbc:mysql://127.0.0.1:2147483648/heartbeat_test",
+                "jdbc:mysql+srv://127.0.0.1/heartbeat_test",
+                "mysqlx://127.0.0.1:33060/heartbeat_test",
+                "jdbc:postgresql://127.0.0.1:5432/heartbeat_test")) {
+            setJdbcUrl(url);
+            assertEquals("", invokePrivate(manager, "getServerIp", new Class<?>[0]));
+        }
+        assertEquals(0, lookupCalls);
+    }
+
+    /** JDBC URL 有效时，旧字段即使不可解析或端口非法也不能影响注册 IP。 */
+    @Test
+    public void jdbcUrlTakesPrecedenceOverLegacyHostAndPort() throws Exception {
+        setCheckEnable(0);
+        configField("DB_HOST").set(null, INVALID_HOST);
+        configField("DB_PORT").set(null, -1);
+        assertEquals(REGISTERED_IP, invokePrivate(manager, "getServerIp", new Class<?>[0]));
+        assertEquals(0, lookupCalls);
+    }
+
+    /** IPv6 回环支持由独立 JDK 调用确认，不能因被测 URL 解析失败而跳过测试。 */
+    @Test
+    public void resolvesBracketedIpv6JdbcUrlWhenLoopbackIsAvailable() throws Exception {
+        String expectedIp;
+        try (DatagramSocket socket = new DatagramSocket()) {
+            socket.connect(new InetSocketAddress(InetAddress.getByName("::1"), REMOTE_PORT));
+            expectedIp = socket.getLocalAddress().getHostAddress();
+        } catch (IOException e) {
+            Assume.assumeNoException("当前环境不支持 IPv6 回环路由", e);
+            return;
+        }
+        setCheckEnable(0);
+        setJdbcUrl(IPV6_JDBC_URL);
+        assertEquals(expectedIp, invokePrivate(manager, "getServerIp", new Class<?>[0]));
+        assertEquals(0, lookupCalls);
+    }
+
+    /** 仅用合成敏感参数检查控制台及应用日志，成功和解析失败都不能泄露 URL。 */
+    @Test
+    public void doesNotLogJdbcUrlOrSensitiveParameterValues() throws Exception {
+        String marker = "heartbeat-synthetic-secret-marker";
+        String validUrl = "jdbc:mysql://127.0.0.1:13306/heartbeat_test?user=synthetic_user&password=" + marker;
+        // 未知 JDBC 协议的驱动异常原文包含完整 URL，可检出误记录异常消息导致的敏感参数泄露。
+        String invalidUrl = "jdbc:unsupported://127.0.0.1:13306/heartbeat_test?user=synthetic_user&password=" + marker;
+        PrintStream originalOut = System.out;
+        PrintStream originalErr = System.err;
+        ByteArrayOutputStream console = new ByteArrayOutputStream();
+        Logger logger = (Logger) LoggerFactory.getLogger(HeartbeatManager.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try (PrintStream captured = new PrintStream(console, true, StandardCharsets.UTF_8)) {
+            System.setOut(captured);
+            System.setErr(captured);
+            setCheckEnable(0);
+            setJdbcUrl(validUrl);
+            assertEquals(REGISTERED_IP, invokePrivate(manager, "getServerIp", new Class<?>[0]));
+            setJdbcUrl(invalidUrl);
+            assertEquals("", invokePrivate(manager, "getServerIp", new Class<?>[0]));
+        } finally {
+            System.setOut(originalOut);
+            System.setErr(originalErr);
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+        StringBuilder output = new StringBuilder(console.toString(StandardCharsets.UTF_8));
+        for (ILoggingEvent event : appender.list) {
+            output.append(event.getFormattedMessage());
+            if (event.getThrowableProxy() != null) {
+                output.append(ThrowableProxyUtil.asString(event.getThrowableProxy()));
+            }
+        }
+        assertFalse(output.toString().contains(validUrl));
+        assertFalse(output.toString().contains(invalidUrl));
+        assertFalse(output.toString().contains(marker));
+        assertFalse(output.toString().contains("synthetic_user"));
     }
 
     /** UDP connect 只选择本机路由，不发送数据，也不要求目标端口存在监听服务。 */
@@ -140,10 +281,11 @@ public class HeartbeatManagerIpTest {
         assertConflictExit("localhost", "localhost", REGISTERED_IP);
     }
 
-    /** 获取 IP 失败后仍校验已有运行节点的非空地址，不能以空结果绕过冲突检查。 */
+    /** 地址解析或 JDBC URL 解析失败后仍校验运行节点，不能以空 IP 绕过冲突检查。 */
     @Test
     public void emptyLocalIpStillConflictsWithRunningNodeAddress() throws Exception {
         assertConflictExit("empty", CONFLICTING_IP, "");
+        assertConflictExit("invalidUrl", CONFLICTING_IP, "");
     }
 
     /** 独立 IPv4-only JVM 对 IPv6 回环地址连接失败，验证真实 SocketException 被捕获。 */
@@ -197,14 +339,19 @@ public class HeartbeatManagerIpTest {
         public static void main(String[] args) throws Exception {
             HeartbeatManager manager = new HeartbeatManager();
             if ("socketFailure".equals(args[0])) {
-                assertEquals("", invokePrivate(manager, "getLocalIpByRemoteHost",
-                        new Class<?>[]{String.class, int.class}, "::1", REMOTE_PORT));
+                // 从完整 IPv6 JDBC URL 进入注册入口，验证真实路由异常被捕获且未绕过 URL 解析。
+                setJdbcUrl(IPV6_JDBC_URL);
+                setCheckEnable(0);
+                assertEquals("", invokePrivate(manager, "getServerIp", new Class<?>[0]));
                 System.out.println("SOCKET_FAILURE_RETURNED_EMPTY_IP");
                 return;
             }
             Config.SCHEDULE_SERVER_ID = PROBE_SERVER_ID;
             setCheckEnable(1);
             setDbEndpoint("empty".equals(args[0]) ? INVALID_HOST : REGISTERED_IP);
+            if ("invalidUrl".equals(args[0])) {
+                setJdbcUrl(INVALID_JDBC_URL);
+            }
             String oldIp = "multiple".equals(args[0]) ? OLD_MULTIPLE_IPS
                     : "localhost".equals(args[0]) ? "localhost" : CONFLICTING_IP;
             int[] lookupCalls = {0};
@@ -244,10 +391,14 @@ public class HeartbeatManagerIpTest {
         return field;
     }
 
-    /** 设置仅用于测试的远端地址和合法端口，不建立数据库连接。 */
+    /** 将仅用于测试的地址写入合成 JDBC URL，不触碰旧 host/port 字段或建立数据库连接。 */
     private static void setDbEndpoint(String host) throws ReflectiveOperationException {
-        configField("DB_HOST").set(null, host);
-        configField("DB_PORT").set(null, REMOTE_PORT);
+        setJdbcUrl("jdbc:mysql://" + host + ":" + REMOTE_PORT + "/heartbeat_test");
+    }
+
+    /** URL 只使用测试字面量，原值由外层生命周期在内存中保存和恢复。 */
+    private static void setJdbcUrl(String url) throws ReflectiveOperationException {
+        configField("DB_URL").set(null, url);
     }
 
     /** 临时切换重复服务器 ID 校验开关。 */

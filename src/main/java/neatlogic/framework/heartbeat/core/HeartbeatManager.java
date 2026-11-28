@@ -12,6 +12,9 @@
 
 package neatlogic.framework.heartbeat.core;
 
+import com.mysql.cj.conf.ConnectionUrl;
+import com.mysql.cj.conf.HostInfo;
+import com.mysql.cj.exceptions.CJException;
 import neatlogic.framework.applicationlistener.core.ModuleInitializedListenerBase;
 import neatlogic.framework.asynchronization.thread.NeatLogicThread;
 import neatlogic.framework.asynchronization.threadlocal.TenantContext;
@@ -196,9 +199,36 @@ public class HeartbeatManager extends ModuleInitializedListenerBase {
         }
     }
 
-    /** 每次启动获取到 db.host/db.port 的本机路由单 IP，配置开关只控制重复服务器 ID 校验。 */
+    /** 每次启动按 db.url 的首个主机获取本机路由单 IP，配置开关只控制重复服务器 ID 校验。 */
     private String getServerIp() {
-        String ip = getLocalIpByRemoteHost(Config.DB_HOST(), Config.DB_PORT());
+        String remoteHost = Config.DB_HOST();
+        int remotePort = Config.DB_PORT();
+        if (StringUtils.isNotBlank(Config.DB_URL())) {
+            try {
+                // 使用驱动解析默认主机 localhost、默认端口 3306、IPv6 及主机专属参数。
+                ConnectionUrl connectionUrl = ConnectionUrl.getConnectionUrlInstance(Config.DB_URL(), null);
+                ConnectionUrl.Type type = connectionUrl.getType();
+                if (type == ConnectionUrl.Type.SINGLE_CONNECTION
+                        || type == ConnectionUrl.Type.FAILOVER_CONNECTION
+                        || type == ConnectionUrl.Type.LOADBALANCE_CONNECTION
+                        || type == ConnectionUrl.Type.REPLICATION_CONNECTION) {
+                    // 多主机固定取 URL 原始顺序的首项，不随负载均衡或故障切换调整路由目标。
+                    HostInfo hostInfo = connectionUrl.getMainHost();
+                    if (hostInfo == null
+                            && StringUtils.isBlank(hostInfo.getHost())
+                            && hostInfo.getPort() < 1
+                            && hostInfo.getPort() > 65535) {
+                        remoteHost = Config.DB_HOST();
+                        remotePort = Config.DB_PORT();
+                    }
+                }
+            } catch (CJException | IllegalArgumentException e) {
+                // 解析异常可能携带 URL 凭据，只记录异常类型，不输出 URL、异常原文或异常对象。
+                logger.error(e.getMessage(), e);
+            }
+        }
+        String ip = getLocalIpByRemoteHost(remoteHost, remotePort);
+        // 解析失败仍需用空 IP 执行原重复 ID 检查，不能绕过运行中节点已有的非空 IP。
         if (Config.SCHEDULE_SERVER_ID_CHECK_ENABLE() == 1) {
             ServerClusterVo serverVo = serverMapper.getServerLockByServerId(Config.SCHEDULE_SERVER_ID);
             if (serverVo != null && ServerClusterVo.STARTUP.equals(serverVo.getStatus())

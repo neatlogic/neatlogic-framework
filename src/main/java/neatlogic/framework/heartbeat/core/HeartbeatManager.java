@@ -67,16 +67,8 @@ public class HeartbeatManager extends ModuleInitializedListenerBase {
     private static final Set<IHeartbreakHandler> set = new HashSet<>();
 
     public final void myInit() {
-        List<String> ipSet = getLocalIpv4Addresses();
-        String ip = String.join(",", ipSet);
-        if (!Objects.equals(Config.SCHEDULE_SERVER_ID_CHECK_ENABLE(), 1)) {
-            ServerClusterVo serverVo = serverMapper.getServerLockByServerId(Config.SCHEDULE_SERVER_ID);
-            if (serverVo != null && Objects.equals(serverVo.getStatus(), ServerClusterVo.STARTUP)
-                    && StringUtils.isNotBlank(serverVo.getIp()) && !isSameServerIp(serverVo.getIp(), ip, ipSet)) {
-                System.err.println($.t("nfhc.heartbeatmanager.myinit.startupfailureprompt", Config.SCHEDULE_SERVER_ID, serverVo.getIp(), ip));
-                System.exit(1);
-            }
-        }
+        // 在重置节点状态和启动心跳前准备注册 IP，并完成重复 ID 校验。
+        String ip = getServerIp();
         // 服务器重启时，先重置与自己相关的数据
         getServerLock(Config.SCHEDULE_SERVER_ID);
         // 重新插入一条服务器信息
@@ -206,57 +198,60 @@ public class HeartbeatManager extends ModuleInitializedListenerBase {
         }
     }
 
-    /**
-     * 新旧地址只要存在完整 IPv4 交集即可识别；旧单值还需兼容 SELECT USER() 得到的地址。
-     */
-    boolean isSameServerIp(String oldIp, String ip, List<String> ipSet) {
-        if (Objects.equals(oldIp, ip)) {
-            return true;
+    /** 每次启动都采集 IP，配置开关只控制重复服务器 ID 校验。 */
+    String getServerIp() {
+        Collection<String> localAddresses;
+        try {
+            // 统一去重和排序，网卡枚举顺序变化时也能生成同一 IP 字符串。
+            localAddresses = new TreeSet<>(getLocalIpv4Addresses());
+        } catch (SocketException e) {
+            // 无法枚举时使用空 IP，运行中节点已有的非空 IP 仍需参与校验。
+            logger.warn("无法获取本机 IPv4 地址，本次注册按空 IP 处理", e);
+            localAddresses = Collections.emptyList();
         }
-        // 多地址记录不再回退数据库地址；单网卡新记录与历史单值无法区分，均使用此兼容规则。
-        if (oldIp.contains(",")) {
-            return false;
-        } else if (ipSet.contains(oldIp)) {
-            return true;
+        String ip = String.join(",", localAddresses);
+        if (Config.SCHEDULE_SERVER_ID_CHECK_ENABLE() == 1) {
+            ServerClusterVo serverVo = serverMapper.getServerLockByServerId(Config.SCHEDULE_SERVER_ID);
+            if (serverVo != null && ServerClusterVo.STARTUP.equals(serverVo.getStatus())
+                    && StringUtils.isNotBlank(serverVo.getIp()) && !isSameServerIp(serverVo.getIp(), ip, localAddresses)) {
+                System.err.println($.t("nfhc.heartbeatmanager.myinit.startupfailureprompt", Config.SCHEDULE_SERVER_ID, serverVo.getIp(), ip));
+                System.exit(1);
+            }
         }
-        return false;
+        return ip;
     }
 
-    /** 采集已启用网卡上的有效 IPv4；调用者负责去重及空列表、采集异常的启动校验。 */
-    List<String> getLocalIpv4Addresses() {
+    /** 多 IP 必须与存储格式完全一致，旧单 IP 必须是本机列表中的完整地址。 */
+    boolean isSameServerIp(String oldIp, String ip, Collection<String> localAddresses) {
+        return oldIp.contains(",") ? oldIp.equals(ip) : localAddresses.contains(oldIp);
+    }
+
+    /** 采集启用网卡上的有效 IPv4，枚举失败交给注册流程处理。 */
+    List<String> getLocalIpv4Addresses() throws SocketException {
         List<String> ipList = new ArrayList<>();
-        try {
-            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-            if (interfaces != null) {
-                Set<String> ipSet = new HashSet<>();
-                while (interfaces.hasMoreElements()) {
-                    NetworkInterface networkInterface = interfaces.nextElement();
-                    // 排除未启用、回环及虚拟子接口
-                    if (!networkInterface.isUp()
-                            || networkInterface.isLoopback()
-                            || networkInterface.isVirtual()) {
-                        continue;
-                    }
-                    Enumeration<InetAddress> addresses = networkInterface.getInetAddresses();
-                    while (addresses.hasMoreElements()) {
-                        InetAddress address = addresses.nextElement();
-                        // 只获取有效的 IPv4 地址
-                        if (address instanceof Inet4Address
-                                && !address.isLoopbackAddress()
-                                && !address.isLinkLocalAddress()
-                                && !address.isAnyLocalAddress()
-                                && !address.isMulticastAddress()
-                                && !"255.255.255.255".equals(address.getHostAddress())
-                        ) {
-                            ipSet.add(address.getHostAddress());
-                        }
-                    }
-                }
-                ipList.addAll(ipSet);
-                ipList.sort(String::compareTo);
+        Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+        if (interfaces == null) {
+            return ipList;
+        }
+        while (interfaces.hasMoreElements()) {
+            NetworkInterface networkInterface = interfaces.nextElement();
+            // 排除未启用、回环及虚拟子接口。
+            if (!networkInterface.isUp() || networkInterface.isLoopback() || networkInterface.isVirtual()) {
+                continue;
             }
-        } catch (SocketException e) {
-            logger.error(e.getMessage(), e);
+            Enumeration<InetAddress> addresses = networkInterface.getInetAddresses();
+            while (addresses.hasMoreElements()) {
+                InetAddress address = addresses.nextElement();
+                // 注册地址排除回环、链路本地、未指定、组播及有限广播地址。
+                if (address instanceof Inet4Address
+                        && !address.isLoopbackAddress()
+                        && !address.isLinkLocalAddress()
+                        && !address.isAnyLocalAddress()
+                        && !address.isMulticastAddress()
+                        && !"255.255.255.255".equals(address.getHostAddress())) {
+                    ipList.add(address.getHostAddress());
+                }
+            }
         }
         return ipList;
     }

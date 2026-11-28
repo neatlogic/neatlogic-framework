@@ -214,12 +214,12 @@ public class HeartbeatManager extends ModuleInitializedListenerBase {
                         || type == ConnectionUrl.Type.REPLICATION_CONNECTION) {
                     // 多主机固定取 URL 原始顺序的首项，不随负载均衡或故障切换调整路由目标。
                     HostInfo hostInfo = connectionUrl.getMainHost();
-                    if (hostInfo == null
-                            && StringUtils.isBlank(hostInfo.getHost())
-                            && hostInfo.getPort() < 1
-                            && hostInfo.getPort() > 65535) {
-                        remoteHost = Config.DB_HOST();
-                        remotePort = Config.DB_PORT();
+                    if (hostInfo != null
+                            && StringUtils.isNotBlank(hostInfo.getHost())
+                            && hostInfo.getPort() >= 1
+                            && hostInfo.getPort() <= 65535) {
+                        remoteHost = hostInfo.getHost();
+                        remotePort = hostInfo.getPort();
                     }
                 }
             } catch (CJException | IllegalArgumentException e) {

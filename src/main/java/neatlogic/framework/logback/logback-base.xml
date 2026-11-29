@@ -339,38 +339,44 @@
         <appender-ref ref="ERROR"/>
     </root>
 
-    <logger name="org.mybatis" level="INFO" additivity="false"/>
+    <!-- 这 6 个 Logger 都不会将日志输出到任何文件，也不会输出到控制台。相应的日志事件在 Logback 中会被丢弃。
+         原因是它们都设置了 additivity="false"，但没有配置任何 <appender-ref>。
+         1.没有设置 level，因此继承父 Logger 的有效日志级别。
+         2.设置 additivity="false"，禁止日志事件继续向父 Logger 传播。
+         3.没有配置 <appender-ref>，因此该 Logger 自身没有日志输出目标。
+         -->
+    <logger name="org.mybatis" additivity="false"/>
     <logger name="ch.qos.logback" level="OFF" additivity="false"/>
-    <logger name="java.sql.Connection" level="WARN" additivity="false"/>
-    <logger name="java.sql.Statement" level="INFO" additivity="false"/>
-    <logger name="java.sql.PreparedStatement" level="WARN" additivity="false"/>
-    <logger name="jdbc.connection" level="INFO" additivity="false"/>
+    <logger name="java.sql.Connection" additivity="false"/>
+    <logger name="java.sql.Statement" additivity="false"/>
+    <logger name="java.sql.PreparedStatement" additivity="false"/>
+    <logger name="jdbc.connection" additivity="false"/>
 
     <!-- 通知审计 -->
-    <logger name="notifyAudit" level="${log4j.priority}" additivity="false">
+    <logger name="notifyAudit" additivity="false">
         <appender-ref ref="notifyAuditAsyncAppender"/>
     </logger>
     <!-- mysql死锁日志 -->
-    <logger name="deadlockAudit" level="ERROR" additivity="false">
+    <logger name="deadlockAudit" additivity="false">
         <appender-ref ref="deadlockAuditAsyncAppender"/>
     </logger>
-    <logger name="exceptionAudit" level="ERROR" additivity="false">
+    <logger name="exceptionAudit" additivity="false">
         <appender-ref ref="exceptionAuditAsyncAppender"/>
     </logger>
     <!-- 国际化异常单独落盘，不向 root 传播，避免写入 error.log -->
-    <logger name="i18nException" level="ERROR" additivity="false">
+    <logger name="i18nException" additivity="false">
         <appender-ref ref="i18nExceptionAsyncAppender"/>
     </logger>
     <!-- mysql事务超时日志 -->
-    <logger name="sqlTimeoutAudit" level="ERROR" additivity="false">
+    <logger name="sqlTimeoutAudit" additivity="false">
         <appender-ref ref="sqlTimeoutAuditAsyncAppender"/>
     </logger>
     <!-- mysql连接指标日志 -->
-    <logger name="dataSourceConnectionTimeMetrics" level="${log4j.priority}" additivity="false">
+    <logger name="dataSourceConnectionTimeMetrics" additivity="false">
         <appender-ref ref="dataSourceConnectionTimeMetricsAsyncAppender"/>
     </logger>
 
-    <logger name="com.zaxxer.hikari.pool" level="${log4j.priority}" additivity="false">
+    <logger name="com.zaxxer.hikari.pool" additivity="false">
         <appender-ref ref="dataSourceConnectionTimeMetricsAsyncAppender"/>
     </logger>
     <include resource="neatlogic/module/process/logback/logback-itsm.xml"/>

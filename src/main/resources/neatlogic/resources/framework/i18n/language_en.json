@@ -1345,7 +1345,7 @@
   "nfhc": {
     "heartbeatmanager": {
       "myinit": {
-        "startupfailureprompt": "Startup failed, server ID: {0} is already in use by server ({1}), please modify the values in the config/serviceid.exe file under the class path"
+        "startupfailureprompt": "Startup failed. The server ID: {0} is already being used by server ({1}). The current server IP is ({2}). Please modify the value in the config/serverid.conf file located in the classpath"
       }
     }
   },

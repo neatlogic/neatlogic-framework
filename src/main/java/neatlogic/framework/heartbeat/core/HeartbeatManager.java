@@ -12,6 +12,9 @@
 
 package neatlogic.framework.heartbeat.core;
 
+import com.mysql.cj.conf.ConnectionUrl;
+import com.mysql.cj.conf.HostInfo;
+import com.mysql.cj.exceptions.CJException;
 import neatlogic.framework.applicationlistener.core.ModuleInitializedListenerBase;
 import neatlogic.framework.asynchronization.thread.NeatLogicThread;
 import neatlogic.framework.asynchronization.threadlocal.TenantContext;
@@ -35,6 +38,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.transaction.TransactionStatus;
 
 import javax.annotation.Resource;
+import java.io.IOException;
+import java.net.*;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.concurrent.Executors;
@@ -63,32 +68,8 @@ public class HeartbeatManager extends ModuleInitializedListenerBase {
     private static final Set<IHeartbreakHandler> set = new HashSet<>();
 
     public final void myInit() {
-        String ip = StringUtils.EMPTY;
-        if (Objects.equals(Config.SCHEDULE_SERVER_ID_CHECK_ENABLE(), 1)) {
-            String userFunctionValue = serverMapper.getUserFunctionValue(); // 获取到 root@192.168.8.240
-            if (StringUtils.isNotBlank(userFunctionValue)) {
-                int index = userFunctionValue.indexOf("@");
-                if (index != -1) {
-                    ip = userFunctionValue.substring(index + 1);
-                } else {
-                    ip = userFunctionValue;
-                }
-            }
-            if (Objects.equals(ip, "localhost")) {
-                ip = "127.0.0.1";
-            }
-            ServerClusterVo serverVo = serverMapper.getServerLockByServerId(Config.SCHEDULE_SERVER_ID);
-            if (serverVo != null && StringUtils.isNotBlank(serverVo.getIp())) {
-                String oldIp = serverVo.getIp();
-                if (Objects.equals(oldIp, "localhost")) {
-                    oldIp = "127.0.0.1";
-                }
-                if (!Objects.equals(oldIp, ip) && Objects.equals(serverVo.getStatus(), ServerClusterVo.STARTUP)) {
-                    System.err.println($.t("nfhc.heartbeatmanager.myinit.startupfailureprompt", Config.SCHEDULE_SERVER_ID, serverVo.getIp()));
-                    System.exit(1);
-                }
-            }
-        }
+        // 在重置节点状态和启动心跳前准备注册 IP，并完成重复 ID 校验。
+        String ip = getServerIp();
         // 服务器重启时，先重置与自己相关的数据
         getServerLock(Config.SCHEDULE_SERVER_ID);
         // 重新插入一条服务器信息
@@ -216,6 +197,66 @@ public class HeartbeatManager extends ModuleInitializedListenerBase {
         for (Entry<String, IHeartbreakHandler> entry : serverObserverMap.entrySet()) {
             set.add(entry.getValue());
         }
+    }
+
+    /** 每次启动按 db.url 的首个主机获取本机路由单 IP，配置开关只控制重复服务器 ID 校验。 */
+    private String getServerIp() {
+        String remoteHost = Config.DB_HOST();
+        int remotePort = Config.DB_PORT();
+        if (StringUtils.isNotBlank(Config.DB_URL())) {
+            try {
+                // 使用驱动解析默认主机 localhost、默认端口 3306、IPv6 及主机专属参数。
+                ConnectionUrl connectionUrl = ConnectionUrl.getConnectionUrlInstance(Config.DB_URL(), null);
+                ConnectionUrl.Type type = connectionUrl.getType();
+                if (type == ConnectionUrl.Type.SINGLE_CONNECTION
+                        || type == ConnectionUrl.Type.FAILOVER_CONNECTION
+                        || type == ConnectionUrl.Type.LOADBALANCE_CONNECTION
+                        || type == ConnectionUrl.Type.REPLICATION_CONNECTION) {
+                    // 多主机固定取 URL 原始顺序的首项，不随负载均衡或故障切换调整路由目标。
+                    HostInfo hostInfo = connectionUrl.getMainHost();
+                    if (hostInfo != null
+                            && StringUtils.isNotBlank(hostInfo.getHost())
+                            && hostInfo.getPort() >= 1
+                            && hostInfo.getPort() <= 65535) {
+                        remoteHost = hostInfo.getHost();
+                        remotePort = hostInfo.getPort();
+                    }
+                }
+            } catch (CJException | IllegalArgumentException e) {
+                // 解析异常可能携带 URL 凭据，只记录异常类型，不输出 URL、异常原文或异常对象。
+                logger.error(e.getMessage(), e);
+            }
+        }
+        String ip = getLocalIpByRemoteHost(remoteHost, remotePort);
+        // 解析失败仍需用空 IP 执行原重复 ID 检查，不能绕过运行中节点已有的非空 IP。
+        if (Config.SCHEDULE_SERVER_ID_CHECK_ENABLE() == 1) {
+            ServerClusterVo serverVo = serverMapper.getServerLockByServerId(Config.SCHEDULE_SERVER_ID);
+            if (serverVo != null && ServerClusterVo.STARTUP.equals(serverVo.getStatus())
+                    && StringUtils.isNotBlank(serverVo.getIp()) && !Objects.equals(serverVo.getIp(), ip)) {
+                System.err.println($.t("nfhc.heartbeatmanager.myinit.startupfailureprompt", Config.SCHEDULE_SERVER_ID, serverVo.getIp(), ip));
+                System.exit(1);
+            }
+        }
+        return ip;
+    }
+
+    /**
+     * 获取到指定目标的本机路由单 IP，允许 IPv4、IPv6 及回环地址。
+     * UDP connect 只用于选择路由，不发送 UDP 数据报，不要求目标端口监听，也不验证 MySQL 连通性。
+     */
+    private String getLocalIpByRemoteHost(String remoteHost, int remotePort) {
+        try {
+            InetAddress remoteAddress = InetAddress.getByName(remoteHost);
+            try (DatagramSocket socket = new DatagramSocket()) {
+                // SocketAddress 重载直接抛出 SocketException，可被 IOException 捕获，避免包装为 UncheckedIOException 后漏捕。
+                socket.connect(new InetSocketAddress(remoteAddress, remotePort));
+                InetAddress localAddress = socket.getLocalAddress();
+                return localAddress.getHostAddress();
+            }
+        } catch (IOException e) {
+            logger.error(e.getMessage(), e);
+        }
+        return StringUtils.EMPTY;
     }
 
 }

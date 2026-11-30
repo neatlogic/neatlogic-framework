@@ -17,11 +17,14 @@
     <!-- <bean class="org.springframework.context.support.PropertySourcesPlaceholderConfigurer"> <property name="location"> <value>classpath:config.properties</value> </property> </bean> -->
     <!-- 本地配置加载器,nacos不可用时加载配置数据 -->
     <bean class="neatlogic.framework.common.config.LocalConfig"></bean>
-    <nacos:annotation-driven></nacos:annotation-driven>
+    <!--<nacos:annotation-driven></nacos:annotation-driven>-->
     <!--指定nacos配置地址 -->
-    <nacos:global-properties server-addr="${nacos.home}" namespace="${nacos.namespace}"/>
+    <!--<nacos:global-properties server-addr="${nacos.home}" namespace="${nacos.namespace}"/>-->
     <!--指定dataId,group-id, 不自动刷新 -->
-    <nacos:property-source data-id="config" group-id="neatlogic.framework" auto-refreshed="false"/>
+    <!--<nacos:property-source data-id="config" group-id="neatlogic.framework" auto-refreshed="false"/>-->
+
+    <!-- LocalConfig 优先发布属性源，再由标准解析器绑定占位符；兼容 Spring Boot 和 WAR。 -->
+    <bean id="propertySourcesPlaceholderConfigurer" class="org.springframework.context.support.PropertySourcesPlaceholderConfigurer"/>
 
     <!-- 完成主库参数绑定后再调用有参构造，主库池随 Spring 容器关闭。 -->
     <bean id="dataSourceMaster" class="neatlogic.framework.store.mysql.NeatLogicBasicDataSource" destroy-method="close">

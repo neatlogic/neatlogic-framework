@@ -42,5 +42,9 @@ public interface ServerMapper {
     int insertServerRunTime(@Param("serverId") Integer serverId, @Param("startTime") Date startTime);
 
     //DELETE
+    int deleteStoppedServerByServerId(@Param("serverId") Integer serverId);
+
+    int deleteCounterByServerId(@Param("serverId") Integer serverId);
+
     int deleteCounterByToServerId(int serverId);
 }

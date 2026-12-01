@@ -31,6 +31,7 @@ public class DocumentOnlineConfigVo implements Serializable {
     private String menu;
     @EntityField(name = "common.anchorpoint", type = ApiParamType.STRING)
     private String anchorPoint;
+    private Boolean primary;
     @EntityField(name = "common.source", type = ApiParamType.STRING)
     private String source;
 
@@ -44,6 +45,7 @@ public class DocumentOnlineConfigVo implements Serializable {
         this.moduleGroup = configVo.getModuleGroup();
         this.menu = configVo.getMenu();
         this.anchorPoint = configVo.getAnchorPoint();
+        this.primary = configVo.getPrimary();
         this.source = configVo.getSource();
     }
 
@@ -82,6 +84,14 @@ public class DocumentOnlineConfigVo implements Serializable {
         this.anchorPoint = anchorPoint;
     }
 
+    public Boolean getPrimary() {
+        return primary;
+    }
+
+    public void setPrimary(Boolean primary) {
+        this.primary = primary;
+    }
+
     public String getSource() {
         return source;
     }
@@ -95,12 +105,14 @@ public class DocumentOnlineConfigVo implements Serializable {
         if (this == o) return true;
         if (!(o instanceof DocumentOnlineConfigVo)) return false;
         DocumentOnlineConfigVo that = (DocumentOnlineConfigVo) o;
-        return filePath.equals(that.filePath) && moduleGroup.equals(that.moduleGroup) && menu.equals(that.menu);
+        return Objects.equals(filePath, that.filePath)
+                && Objects.equals(moduleGroup, that.moduleGroup)
+                && getMenu().equals(that.getMenu());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(filePath, moduleGroup, menu);
+        return Objects.hash(filePath, moduleGroup, getMenu());
     }
 
     public boolean isUsed() {

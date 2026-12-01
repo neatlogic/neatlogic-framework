@@ -77,6 +77,7 @@ public class ElasticsearchClientFactory extends ModuleInitializedListenerBase {
         } else {
             clientHolder.setLastCheckTime(now);
         }
+        clientHolder.refreshClusterMembers();
         return clientHolder.getClient();
     }
 
@@ -95,7 +96,7 @@ public class ElasticsearchClientFactory extends ModuleInitializedListenerBase {
             String[] hostArray = elasticsearch.getHost().split(",");
             for (String host : hostArray) {
                 if (StringUtils.isNotBlank(host)) {
-                    httpHosts.add(HttpHost.create(host));
+                    httpHosts.add(HttpHost.create(host.trim()));
                 }
             }
         }
@@ -106,8 +107,15 @@ public class ElasticsearchClientFactory extends ModuleInitializedListenerBase {
                 .loadTrustMaterial(null, TrustAllStrategy.INSTANCE)
                 .build();
 
-        RestClient restClient = RestClient
-                .builder(httpHosts.toArray(new HttpHost[0]))
+        ElasticsearchClusterNodeSelector nodeSelector = null;
+        if (httpHosts.stream().distinct().count() > 1) {
+            nodeSelector = new ElasticsearchClusterNodeSelector(httpHosts, sslContext, credentialsProvider);
+        }
+        var restClientBuilder = RestClient.builder(httpHosts.toArray(new HttpHost[0]));
+        if (nodeSelector != null) {
+            restClientBuilder.setNodeSelector(nodeSelector);
+        }
+        RestClient restClient = restClientBuilder
                 .setHttpClientConfigCallback(httpClientBuilder -> {
                     httpClientBuilder.setSSLContext(sslContext);
                     httpClientBuilder.setSSLHostnameVerifier(NoopHostnameVerifier.INSTANCE);
@@ -132,7 +140,7 @@ public class ElasticsearchClientFactory extends ModuleInitializedListenerBase {
 
         ElasticsearchTransport transport = new RestClientTransport(restClient, new JacksonJsonpMapper());
         ElasticsearchClient esClient = new ElasticsearchClient(transport);
-        return new ClientHolder(esClient, restClient, configHash, lastCheckTime);
+        return new ClientHolder(esClient, restClient, nodeSelector, configHash, lastCheckTime);
     }
 
     private static String buildConfigHash(ElasticsearchVo elasticsearch) {
@@ -148,6 +156,7 @@ public class ElasticsearchClientFactory extends ModuleInitializedListenerBase {
         if (clientHolder == null || clientHolder.getRestClient() == null) {
             return;
         }
+        clientHolder.stopClusterMemberRefresh();
         try {
             clientHolder.getRestClient().close();
         } catch (IOException ignored) {
@@ -167,12 +176,15 @@ public class ElasticsearchClientFactory extends ModuleInitializedListenerBase {
     private static class ClientHolder {
         private final ElasticsearchClient client;
         private final RestClient restClient;
+        private final ElasticsearchClusterNodeSelector nodeSelector;
         private final String configHash;
         private volatile long lastCheckTime;
 
-        public ClientHolder(ElasticsearchClient client, RestClient restClient, String configHash, long lastCheckTime) {
+        public ClientHolder(ElasticsearchClient client, RestClient restClient, ElasticsearchClusterNodeSelector nodeSelector,
+                            String configHash, long lastCheckTime) {
             this.client = client;
             this.restClient = restClient;
+            this.nodeSelector = nodeSelector;
             this.configHash = configHash;
             this.lastCheckTime = lastCheckTime;
         }
@@ -183,6 +195,20 @@ public class ElasticsearchClientFactory extends ModuleInitializedListenerBase {
 
         public RestClient getRestClient() {
             return restClient;
+        }
+
+        /** 多地址配置沿用配置检查间隔，在后台核对集群成员。 */
+        private void refreshClusterMembers() {
+            if (nodeSelector != null) {
+                nodeSelector.refreshAsync();
+            }
+        }
+
+        /** 客户端替换或移除时停止旧配置的成员检查。 */
+        private void stopClusterMemberRefresh() {
+            if (nodeSelector != null) {
+                nodeSelector.stop();
+            }
         }
 
         public String getConfigHash() {

@@ -16,8 +16,6 @@ import com.alibaba.fastjson.JSONException;
 import com.alibaba.fastjson.JSONObject;
 import neatlogic.framework.common.config.Config;
 import neatlogic.framework.common.util.FileUtil;
-import neatlogic.framework.crossover.CrossoverServiceFactory;
-import neatlogic.framework.documentonline.crossover.IDocumentOnlineCrossoverMapper;
 import neatlogic.framework.documentonline.dto.DocumentOnlineConfigVo;
 import neatlogic.framework.documentonline.dto.DocumentOnlineDirectoryVo;
 import neatlogic.framework.documentonline.dto.DocumentOnlineVo;
@@ -50,6 +48,7 @@ import org.wltea.analyzer.lucene.IKAnalyzer;
 
 import java.io.*;
 import java.net.URL;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -79,16 +78,17 @@ public class DocumentOnlineManager {
      */
     public static final String INDEX_DIRECTORY = System.getProperty("java.io.tmpdir") + File.separator + DIRECTORY_ROOT;
 
-    private static DocumentOnlineDirectoryVo DOCUMENT_ONLINE_DIRECTORY_ROOT = new DocumentOnlineDirectoryVo("root", false);
+    private static volatile DocumentOnlineDirectoryVo DOCUMENT_ONLINE_DIRECTORY_ROOT = new DocumentOnlineDirectoryVo("root", false);
 
     public static DocumentOnlineDirectoryVo getDocumentOnlineDirectoryRoot() {
         return DOCUMENT_ONLINE_DIRECTORY_ROOT;
     }
 
-    public static synchronized JSONObject initializeIndex(
-            List<DocumentOnlineConfigVo> documentOnlineConfigList,
+    /** 从文档包读取映射和 Markdown，构建目录及搜索索引。 */
+    private static synchronized JSONObject initializeIndex(
             List<String> mappingJsonLocationPatternList,
-            List<String> mdFileLocationPatternList
+            List<String> mdFileLocationPatternList,
+            boolean outsideWar
     ) {
         JSONObject resultObj = new JSONObject();
         resultObj.put("mappingJsonLocationPatternList", mappingJsonLocationPatternList);
@@ -100,12 +100,7 @@ public class DocumentOnlineManager {
          */
         List<DocumentOnlineConfigVo> mappingConfigList = new ArrayList<>();
         try {
-            for (DocumentOnlineConfigVo documentOnlineConfigVo : documentOnlineConfigList) {
-                documentOnlineConfigVo.setSource("database");
-                mappingConfigList.add(documentOnlineConfigVo);
-            }
             ResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
-            // 在documentonline-mapping.json配置文件中已设置在线文档文件路径集合，用于防止同个在线文档重复配置
             List<Resource> jsonResourceList = new ArrayList<>();
             if (CollectionUtils.isNotEmpty(mappingJsonLocationPatternList)) {
                 for (String locationPattern : mappingJsonLocationPatternList) {
@@ -131,9 +126,6 @@ public class DocumentOnlineManager {
                     for (int i = 0; i < mappingArray.size(); i++) {
                         JSONObject mappingObj = mappingArray.getJSONObject(i);
                         DocumentOnlineConfigVo documentOnlineConfigVo = mappingObj.toJavaObject(DocumentOnlineConfigVo.class);
-                        if (mappingConfigList.contains(documentOnlineConfigVo)) {
-                            continue;
-                        }
                         String filePath = documentOnlineConfigVo.getFilePath();
                         if (StringUtils.isBlank(filePath)) {
                             logger.warn($.t("nmfs.documentonlineinitializeindexhandler.executeforalltenant.warn_a", path, i));
@@ -144,10 +136,13 @@ public class DocumentOnlineManager {
                             logger.warn($.t("nmfs.documentonlineinitializeindexhandler.executeforalltenant.warn_b", path, i));
                             continue;
                         }
+                        // 旧版导出的映射可能沿用资源 URL 中的路径转义。
+                        documentOnlineConfigVo.setFilePath(decodeResourceEntryPath(filePath));
+                        if (mappingConfigList.contains(documentOnlineConfigVo)) {
+                            continue;
+                        }
                         documentOnlineConfigVo.setSource(path);
                         mappingConfigList.add(documentOnlineConfigVo);
-                        // 初始化的时候以documentonline-mapping.json配置文件数据为主，根据删除主键数据库中数据
-//                        documentOnlineMapper.deleteDocumentOnlineConfig(documentOnlineConfigVo);
                     }
                 } catch (JSONException e) {
                     logger.error(e.getMessage(), e);
@@ -203,13 +198,24 @@ public class DocumentOnlineManager {
                         for (DocumentOnlineConfigVo documentOnlineConfigVo : mappingConfigs) {
                             if (StringUtils.isNotBlank(documentOnlineConfigVo.getModuleGroup())) {
                                 DocumentOnlineConfigVo configVo = new DocumentOnlineConfigVo(documentOnlineConfigVo);
+                                // 主文档必须绑定到具体的 Markdown 文件和路由，目录和通配符映射继续用于列表。
+                                String menu = configVo.getMenu();
+                                if (!filePath.equals(configVo.getFilePath()) || StringUtils.isBlank(menu)
+                                        || StringUtils.containsAny(menu, '*', '?')) {
+                                    configVo.setPrimary(null);
+                                }
                                 configVo.setFilePath(filePath);
                                 configList.add(configVo);
                             }
                         }
                     }
                     List<String> upwardNameList = new ArrayList<>();
-                    DocumentOnlineDirectoryVo directory = buildDirectory(documentOnlineDirectoryVo, filePath, path, configList);
+                    // 内置文档通过类路径读取，外置文档保留受白名单校验的 Jar 位置。
+                    String resourcePath = getResourceEntryPath(path);
+                    if (outsideWar) {
+                        resourcePath = path;
+                    }
+                    DocumentOnlineDirectoryVo directory = buildDirectory(documentOnlineDirectoryVo, filePath, resourcePath, configList);
                     if (directory != null) {
                         upwardNameList = directory.getUpwardNameList();
                     }
@@ -470,8 +476,22 @@ public class DocumentOnlineManager {
         );
     }
 
+    /** 还原资源 URL 路径中的转义，以文档包内的原始文件名匹配配置。 */
     public static String getWithinJarAbsoluteFilePathByURL(URL url) {
-        String path = url.toString();
+        return decodeResourceEntryPath(getResourceEntryPath(url.toString()));
+    }
+
+    /** 还原路径转义，保留原始文件名中的加号和未转义的百分号。 */
+    private static String decodeResourceEntryPath(String entryPath) {
+        try {
+            return URLDecoder.decode(entryPath.replace("+", "%2B"), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ex) {
+            return entryPath;
+        }
+    }
+
+    /** 提取可交给类路径加载器的资源位置，保留空格等字符的 URL 转义。 */
+    private static String getResourceEntryPath(String path) {
         int separatorIndex = path.lastIndexOf("/neatlogic/resources/");
         return path.substring(separatorIndex + 1);
     }
@@ -534,10 +554,7 @@ public class DocumentOnlineManager {
                 mappingJsonLocationPatternList.add("jar:file:" + documentOnlineHomeDirPath + "/" + file.getName() + "!/neatlogic/**/documentonline-mapping.json");
                 mdFileLocationPatternList.add("jar:file:" + documentOnlineHomeDirPath + "/" +  file.getName() + "!/neatlogic/**/*.md");
             }
-            // 先查询出数据库中数据
-            IDocumentOnlineCrossoverMapper documentOnlineCrossoverMapper = CrossoverServiceFactory.getApi(IDocumentOnlineCrossoverMapper.class);
-            List<DocumentOnlineConfigVo> documentOnlineConfigList = documentOnlineCrossoverMapper.getAllDocumentOnlineConfigList();
-            return DocumentOnlineManager.initializeIndex(documentOnlineConfigList, mappingJsonLocationPatternList, mdFileLocationPatternList);
+            return DocumentOnlineManager.initializeIndex(mappingJsonLocationPatternList, mdFileLocationPatternList, true);
         }
         return new JSONObject();
     }
@@ -550,10 +567,7 @@ public class DocumentOnlineManager {
         String classpathRoot = "neatlogic/resources/**/" + DIRECTORY_ROOT + "/";
         String mappingJsonLocationPattern = "classpath*:" + classpathRoot + "**/documentonline-mapping.json";
         String mdFileLocationPattern = "classpath*:" + classpathRoot + "**/*.md";
-        // 先查询出数据库中数据
-        IDocumentOnlineCrossoverMapper documentOnlineCrossoverMapper = CrossoverServiceFactory.getApi(IDocumentOnlineCrossoverMapper.class);
-        List<DocumentOnlineConfigVo> documentOnlineConfigList = documentOnlineCrossoverMapper.getAllDocumentOnlineConfigList();
-        return DocumentOnlineManager.initializeIndex(documentOnlineConfigList, List.of(mappingJsonLocationPattern), List.of(mdFileLocationPattern));
+        return DocumentOnlineManager.initializeIndex(List.of(mappingJsonLocationPattern), List.of(mdFileLocationPattern), false);
     }
 
     public static JSONObject importJar(MultipartFile multipartFile) throws Exception {

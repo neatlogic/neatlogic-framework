@@ -22,7 +22,7 @@
       "name": "数据仓库管理权限"
     },
     "documentonline_config_modify": {
-      "description": "对模块和菜单绑定的在线帮助文档进行添加、移除等修改操作",
+      "description": "上传在线帮助文档 JAR、重新加载文档和导出文档映射",
       "name": "在线帮助文档配置管理权限"
     },
     "file_download": {
@@ -1345,7 +1345,7 @@
   "nfhc": {
     "heartbeatmanager": {
       "myinit": {
-        "startupfailureprompt": "启动失败，服务器ID:{0}已经被服务器({1})使用，请修改类路径下config/serverid.conf文件中数值"
+        "startupfailureprompt": "启动失败，服务器ID:{0}已经被服务器({1})使用，当前服务器IP为({2})，请修改类路径下config/serverid.conf文件中数值"
       }
     }
   },

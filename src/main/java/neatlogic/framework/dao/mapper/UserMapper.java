@@ -101,6 +101,8 @@ public interface UserMapper {
 
     UserVo getActiveUserByUserId(UserVo userVo);
 
+    UserVo getActiveUserByUserUuid(String userUuid);
+
     List<UserVo> getUserByUserUuidList(List<String> userUuidList);
 
     List<UserVo> getUserByIdList(List<Long> idList);

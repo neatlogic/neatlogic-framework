@@ -45,11 +45,17 @@ public class ExceptionAuditInterceptor implements Interceptor {
         if (Objects.equals(Config.DATASOURCE_EXCEPTION_AUDIT(), 1)) {
             Object target = invocation.getTarget();
             if (target instanceof Executor) {
+                MappedStatement previousStatement = mappedStatementThreadLocal.get();
                 try {
                     mappedStatementThreadLocal.set((MappedStatement) invocation.getArgs()[0]);
                     return invocation.proceed();
                 } finally {
-                    mappedStatementThreadLocal.remove();
+                    // 内层元数据查询结束后，实际执行的外层 SQL 仍需使用原审计编号。
+                    if (previousStatement == null) {
+                        mappedStatementThreadLocal.remove();
+                    } else {
+                        mappedStatementThreadLocal.set(previousStatement);
+                    }
                 }
             } else {
                 String key = Thread.currentThread().getName() + "#" + SnowflakeUtil.uniqueLong();

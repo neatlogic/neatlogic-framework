@@ -94,6 +94,11 @@ public interface IFileTypeHandler {
         return null;
     }
 
+    /** 文件类型可禁止远程异常时转存到本地磁盘。 */
+    default boolean isAllowLocalStorageFallback() {
+        return true;
+    }
+
     default String getFileStorageHandlerName() {
         return Config.FILE_HANDLER();
     }

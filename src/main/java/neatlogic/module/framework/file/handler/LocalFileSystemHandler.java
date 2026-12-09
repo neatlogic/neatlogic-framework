@@ -93,15 +93,13 @@ public class LocalFileSystemHandler implements IFileStorageHandler {
         return in;
     }
 
+    /** 按文件存储返回的路径删除本地对象。 */
     @Override
     public void deleteData(String filePath) throws Exception {
         if (StringUtils.isNotBlank(filePath)) {
             filePath = filePath.replaceAll(NAME.toLowerCase() + ":", "");
             filePath = filePath.replaceAll(NAME.toUpperCase() + ":", "");
-            File file = new File(filePath.substring(5));
-            if (file.exists()) {
-                file.delete();
-            }
+            Files.deleteIfExists(new File(filePath).toPath());
         } else {
             throw new FilePathIllegalException(filePath);
         }

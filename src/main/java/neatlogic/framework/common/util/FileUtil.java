@@ -46,11 +46,14 @@ public class FileUtil {
     public static String saveData(String tenantUuid, InputStream inputStream, FileVo file) throws Exception {
         IFileStorageHandler handler = null;
         String filePath = null;
+        IFileTypeHandler fileTypeHandler;
+        boolean allowLocalFallback = false;
         try {
-            IFileTypeHandler fileTypeHandler = FileTypeHandlerFactory.getHandler(file.getType());
+            fileTypeHandler = FileTypeHandlerFactory.getHandler(file.getType());
             if (fileTypeHandler == null) {
                 throw new FileTypeHandlerNotFoundException(file.getType());
             }
+            allowLocalFallback = fileTypeHandler.isAllowLocalStorageFallback();
             handler = FileStorageMediumFactory.getHandler(fileTypeHandler.getFileStorageHandlerName());
             if (handler == null) {
                 throw new FileStorageMediumHandlerNotFoundException(fileTypeHandler.getFileStorageHandlerName());
@@ -58,7 +61,7 @@ public class FileUtil {
             filePath = handler.saveData(tenantUuid, inputStream, file);
         } catch (Exception ex) {
             // 未注册的处理器以及禁止兜底的安全存储必须直接失败，不能转存本地。
-            if (handler == null || !handler.isAllowLocalFallback()) {
+            if (!allowLocalFallback || handler == null || !handler.isAllowLocalFallback()) {
                 throw ex;
             }
             logger.error(ex.getMessage(), ex);

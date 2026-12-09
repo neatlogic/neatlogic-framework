@@ -24,18 +24,26 @@ public class EscapeTransactionJob {
     private static final Logger logger = LoggerFactory.getLogger(EscapeTransactionJob.class);
 
     private final IEscapeTransaction thread;
+    private final String threadName;
 
 
-    public EscapeTransactionJob(IEscapeTransaction _thread) {
-        thread = _thread;
+    public EscapeTransactionJob(IEscapeTransaction thread) {
+        this("ESCAPE-TRANSACTION-HANDLER", thread);
     }
 
+    /** 保留业务提交方用于健康检查及审计的任务名称。 */
+    public EscapeTransactionJob(String threadName, IEscapeTransaction thread) {
+        this.threadName = threadName;
+        this.thread = thread;
+    }
+
+    /** 提交任务到共享池，在另一个线程执行并等待结果。 */
     public State execute() {
 
         EscapeTransactionJob.State state = new EscapeTransactionJob.State();
         if (thread != null) {
             CountDownLatch latch = new CountDownLatch(1);
-            CachedThreadPool.execute(new EscapeHandler(latch, thread, state));
+            CachedThreadPool.execute(new EscapeHandler(threadName, latch, thread, state));
             try {
                 latch.await();
             } catch (InterruptedException e) {
@@ -78,11 +86,15 @@ public class EscapeTransactionJob {
     public static class EscapeHandler extends NeatLogicThread {
         private final IEscapeTransaction thread;
         private final CountDownLatch latch;
-        private final
-        EscapeTransactionJob.State state;
+        private final EscapeTransactionJob.State state;
 
-        public EscapeHandler(CountDownLatch _latch, IEscapeTransaction _thread, EscapeTransactionJob.State _state) {
-            super("ESCAPE-TRANSACTION-HANDLER");
+        public EscapeHandler(CountDownLatch latch, IEscapeTransaction thread, EscapeTransactionJob.State state) {
+            this("ESCAPE-TRANSACTION-HANDLER", latch, thread, state);
+        }
+
+        /** 以业务任务名称绑定原有的等待信号。 */
+        private EscapeHandler(String threadName, CountDownLatch _latch, IEscapeTransaction _thread, EscapeTransactionJob.State _state) {
+            super(threadName);
             thread = _thread;
             latch = _latch;
             state = _state;

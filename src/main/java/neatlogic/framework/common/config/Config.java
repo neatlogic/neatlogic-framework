@@ -16,6 +16,7 @@ import com.alibaba.nacos.api.config.ConfigService;
 import com.alibaba.nacos.api.config.listener.Listener;
 import com.alibaba.nacos.api.exception.NacosException;
 import neatlogic.framework.asynchronization.threadlocal.TenantContext;
+import neatlogic.framework.asynchronization.threadpool.CachedThreadPool;
 import neatlogic.framework.common.RootConfiguration;
 import neatlogic.framework.util.I18nUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -25,15 +26,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.DependsOn;
 
 import javax.annotation.PostConstruct;
+import javax.annotation.PreDestroy;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.util.Objects;
-import java.util.Collections;
-import java.util.LinkedHashSet;
-import java.util.Locale;
-import java.util.Properties;
-import java.util.Random;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.Executor;
 
 @DependsOn({"i18nManager", "messageSourceAccessor"})
@@ -693,6 +689,12 @@ public class Config {
         }
     }
 
+    /** 释放应用运行时的异步线程。 */
+    @PreDestroy
+    public void destroyRuntime() {
+        CachedThreadPool.shutdown();
+    }
+
     /** 加载本地或 Nacos 配置，统一使用各配置项的默认值和异常处理。 */
     public static void loadLocalOrNacosProperties(Properties prop) {
         try {
@@ -785,6 +787,8 @@ public class Config {
                 logger.error(I18nUtils.getStaticMessage("nmac.autoexecconfig.loadconfig.autoexectoken"));
                 System.exit(1);
             }
+
+            CachedThreadPool.refreshCapacity(prop);
 
             //处理其他配置
             Reflections reflections = new Reflections("neatlogic");

@@ -16,6 +16,12 @@ import neatlogic.framework.exception.core.ApiException;
 
 public class SubscribeTopicException extends ApiException {
     public SubscribeTopicException(String topicName, String clientName, String error) {
-        super("{0}订阅主题：{1}失败，异常：{2}" + clientName, topicName, error);
+        super("{0}订阅主题：{1}失败，异常：{2}", clientName, topicName, error);
+    }
+
+    /** 保留连接异常的原始类型，供节点诊断提取脱敏摘要。 */
+    public SubscribeTopicException(String topicName, String clientName, Exception cause) {
+        this(topicName, clientName, cause.getMessage());
+        initCause(cause);
     }
 }

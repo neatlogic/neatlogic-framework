@@ -19,8 +19,8 @@ import neatlogic.framework.common.constvalue.ApiParamType;
 import neatlogic.framework.common.dto.BasePageVo;
 import neatlogic.framework.mq.core.*;
 import neatlogic.framework.restful.annotation.EntityField;
-import neatlogic.framework.util.SnowflakeUtil;
 import neatlogic.framework.util.$;
+import neatlogic.framework.util.SnowflakeUtil;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.Objects;
@@ -66,6 +66,7 @@ public class SubscribeVo extends BasePageVo {
     private Boolean isEnable;
     @EntityField(name = "是否系统内置订阅", type = ApiParamType.BOOLEAN)
     private Boolean isEmbed;
+    private int unresolvedNodeCount;
 
     @Override
     public boolean equals(Object o) {
@@ -216,6 +217,12 @@ public class SubscribeVo extends BasePageVo {
         return SubscribeHandlerFactory.hasSystemSubscribe(name) && description != null ? $.t(description) : description;
     }
 
+    /** 系统订阅同步使用原始说明，避免将启动时语言写入租户库。 */
+    @JSONField(serialize = false)
+    public String getStoredDescription() {
+        return description;
+    }
+
     public void setDescription(String description) {
         this.description = description;
     }
@@ -236,14 +243,17 @@ public class SubscribeVo extends BasePageVo {
         this.statusText = statusText;
     }
 
+    /** 返回管理员设置的激活状态，节点上的 MQ 可用性通过独立字段展示。 */
     public Integer getIsActive() {
-        if (isActive != null && isActive.equals(1) && StringUtils.isNotBlank(handler)) {
-            IMqHandler mqHandler = MqHandlerFactory.getMqHandler(handler);
-            if (mqHandler == null || !mqHandler.isEnable()) {
-                return 0;
-            }
-        }
         return isActive;
+    }
+
+    public int getUnresolvedNodeCount() {
+        return unresolvedNodeCount;
+    }
+
+    public void setUnresolvedNodeCount(int unresolvedNodeCount) {
+        this.unresolvedNodeCount = unresolvedNodeCount;
     }
 
     public void setIsActive(Integer isActive) {

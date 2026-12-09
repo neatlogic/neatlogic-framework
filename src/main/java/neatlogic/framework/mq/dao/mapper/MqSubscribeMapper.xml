@@ -91,7 +91,7 @@
         WHERE id = #{value}
     </select>
 
-    <insert id="insertSubscribe" parameterType="neatlogic.framework.mq.dto.SubscribeVo">
+    <sql id="insertSubscribeSql">
         INSERT INTO mq_subscribe
         (id,
          name,
@@ -109,12 +109,27 @@
                 #{className},
                 #{topicName},
                 #{isDurable},
-                #{description},
+                #{${descriptionField}},
                 #{isActive},
                 #{error},
                 #{configStr,typeHandler=CompressHandler},
                 #{serverId},
                 #{handler})
+    </sql>
+
+    <insert id="insertSubscribe" parameterType="neatlogic.framework.mq.dto.SubscribeVo">
+        <include refid="insertSubscribeSql">
+            <property name="descriptionField" value="description"/>
+        </include>
+    </insert>
+
+    <insert id="syncSystemSubscribe" parameterType="neatlogic.framework.mq.dto.SubscribeVo">
+        <include refid="insertSubscribeSql">
+            <property name="descriptionField" value="storedDescription"/>
+        </include>
+        ON DUPLICATE KEY UPDATE class_name = VALUES(class_name), topic_name = VALUES(topic_name),
+            is_durable = VALUES(is_durable), description = VALUES(description), config = VALUES(config),
+            server_id = VALUES(server_id), handler = VALUES(handler)
     </insert>
 
     <update id="updateSubscribe" parameterType="neatlogic.framework.mq.dto.SubscribeVo">
@@ -138,13 +153,20 @@
         WHERE name = #{name}
     </update>
 
-    <update id="updateSubscribeError" parameterType="neatlogic.framework.mq.dto.SubscribeVo">
-        UPDATE mq_subscribe
-        SET error = #{error}
-        <if test="isActive != null">
-            ,is_active = #{isActive}
-        </if>
-        WHERE name = #{name}
+    <select id="listActiveSubscriptions" useCache="false" resultType="neatlogic.framework.mq.dto.SubscribeVo">
+        SELECT id, name, class_name AS className, topic_name AS topicName, is_durable AS isDurable,
+               is_active AS isActive, config AS configStr, handler
+        FROM mq_subscribe
+        WHERE is_active = 1
+        ORDER BY id
+    </select>
+
+    <select id="lockSubscribeById" useCache="false" resultType="long">
+        SELECT id FROM mq_subscribe WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <update id="updateSubscribeActive">
+        UPDATE mq_subscribe SET is_active = #{isActive} WHERE id = #{id}
     </update>
 
     <delete id="deleteSubscribeById" parameterType="java.lang.Long">

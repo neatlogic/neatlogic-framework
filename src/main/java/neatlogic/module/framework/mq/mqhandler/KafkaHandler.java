@@ -20,6 +20,7 @@ import neatlogic.framework.exception.mq.SubscribeTopicException;
 import neatlogic.framework.mq.core.IMqHandler;
 import neatlogic.framework.mq.core.ISubscribeHandler;
 import neatlogic.framework.mq.core.SubscribeHandlerFactory;
+import neatlogic.framework.mq.core.SubscribeManager;
 import neatlogic.framework.mq.dto.HealthcheckResultVo;
 import neatlogic.framework.mq.dto.MqSendResultVo;
 import neatlogic.framework.mq.dto.SubscribeVo;
@@ -50,7 +51,7 @@ import java.util.stream.Collectors;
 @Component
 public class KafkaHandler implements IMqHandler {
     private static final Logger logger = LoggerFactory.getLogger(KafkaHandler.class);
-    private static final Map<Long, MessageListenerContainer> containerMap = new ConcurrentHashMap<>();
+    private static final Map<String, MessageListenerContainer> containerMap = new ConcurrentHashMap<>();
     public static final String SEPARATOR = "#";
     Map<String, Object> consumerProps = new HashMap<>();
     Map<String, Object> producerProps = new HashMap<>();
@@ -80,7 +81,7 @@ public class KafkaHandler implements IMqHandler {
 
     @Override
     public boolean create(SubscribeVo subVo) throws SubscribeTopicException, ExecutionException, InterruptedException {
-        if (!containerMap.containsKey(subVo.getId())) {
+        if (!containerMap.containsKey(SubscribeManager.localConsumerKey(subVo))) {
             ISubscribeHandler subscribeHandler = SubscribeHandlerFactory.getHandler(subVo.getClassName());
             if (subscribeHandler == null) {
                 throw new SubscribeHandlerNotFoundException(subVo.getClassName());
@@ -102,12 +103,12 @@ public class KafkaHandler implements IMqHandler {
                 subVo.setTenantUuid(TenantContext.get().getTenantUuid());
                 ConcurrentMessageListenerContainer<String, String> container =
                         createListenerContainer(subVo, subscribeHandler, properties);
-                containerMap.put(subVo.getId(), container);
-
                 try {
                     container.start();
+                    containerMap.put(SubscribeManager.localConsumerKey(subVo), container);
                 } catch (Exception ex) {
-                    throw new SubscribeTopicException(topicName, clientName, ex.getMessage());
+                    container.destroy();
+                    throw new SubscribeTopicException(topicName, clientName, ex);
                 }
             }
         }
@@ -151,31 +152,29 @@ public class KafkaHandler implements IMqHandler {
 
     @Override
     public void reconnect(SubscribeVo subscribeVo) throws SubscribeTopicException, ExecutionException, InterruptedException {
-        MessageListenerContainer container = containerMap.get(subscribeVo.getId());
-        if (container != null) {
-            if (!container.isRunning()) {
-                container.destroy();
-                containerMap.remove(subscribeVo.getId());
-                this.create(subscribeVo);
-            }
+        MessageListenerContainer container = containerMap.get(SubscribeManager.localConsumerKey(subscribeVo));
+        if (container == null || !container.isRunning()) {
+            // 首次拉取主题元数据失败时尚无容器，重连也需要重新创建。
+            destroy(subscribeVo);
+            create(subscribeVo);
         }
     }
 
     @Override
     public boolean isRunning(SubscribeVo subscribeVo) {
-        MessageListenerContainer container = containerMap.get(subscribeVo.getId());
+        MessageListenerContainer container = containerMap.get(SubscribeManager.localConsumerKey(subscribeVo));
         return container != null && container.isRunning();
     }
 
     @Override
     public void destroy(SubscribeVo subscribeVo) {
-        MessageListenerContainer container = containerMap.get(subscribeVo.getId());
+        MessageListenerContainer container = containerMap.get(SubscribeManager.localConsumerKey(subscribeVo));
         if (container != null) {
-            if (!container.isRunning()) {
+            if (container.isRunning()) {
                 container.stop();
             }
             container.destroy();
-            containerMap.remove(subscribeVo.getId());
+            containerMap.remove(SubscribeManager.localConsumerKey(subscribeVo));
         }
     }
 
@@ -297,7 +296,7 @@ public class KafkaHandler implements IMqHandler {
             }
 
             // 2. 检查 container 是否正常
-            MessageListenerContainer container = containerMap.get(subVo.getId());
+            MessageListenerContainer container = containerMap.get(SubscribeManager.localConsumerKey(subVo));
             if (container == null || !container.isRunning()) {
                 errorList.add(new HealthcheckResultVo("订阅未激活", "warning"));
             }

@@ -35,7 +35,17 @@ public interface MqSubscribeMapper {
 
     void updateSubscribeServerId(SubscribeVo subscribeVo);
 
-    void updateSubscribeError(SubscribeVo subscribeVo);
+    /** 获取本节点应处理的全部已激活订阅。 */
+    List<SubscribeVo> listActiveSubscriptions();
+
+    /** 同步内置定义，保留管理员维护的激活状态。 */
+    void syncSystemSubscribe(SubscribeVo subscribeVo);
+
+    /** 锁定订阅行，协调删除和诊断写入。 */
+    Long lockSubscribeById(Long id);
+
+    /** 仅修改管理员选择的激活状态。 */
+    void updateSubscribeActive(SubscribeVo subscribeVo);
 
     void deleteSubscribeById(Long id);
 }

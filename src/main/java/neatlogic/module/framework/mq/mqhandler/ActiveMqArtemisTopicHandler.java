@@ -20,6 +20,7 @@ import neatlogic.framework.exception.mq.SubscribeTopicException;
 import neatlogic.framework.mq.core.IMqHandler;
 import neatlogic.framework.mq.core.ISubscribeHandler;
 import neatlogic.framework.mq.core.SubscribeHandlerFactory;
+import neatlogic.framework.mq.core.SubscribeManager;
 import neatlogic.framework.mq.dto.HealthcheckResultVo;
 import neatlogic.framework.mq.dto.MqSendResultVo;
 import neatlogic.framework.mq.dto.SubscribeVo;
@@ -42,8 +43,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class ActiveMqArtemisTopicHandler implements IMqHandler {
     private static final Logger logger = LoggerFactory.getLogger(ActiveMqArtemisTopicHandler.class);
-    private static final Map<Long, ArtemisTopicConsumerHolder> consumerMap = new ConcurrentHashMap<>();
-    private static final Map<Long, Object> consumerLockMap = new ConcurrentHashMap<>();
+    private static final Map<String, ArtemisTopicConsumerHolder> consumerMap = new ConcurrentHashMap<>();
+    private static final Map<String, Object> consumerLockMap = new ConcurrentHashMap<>();
 
     @Override
     public String getName() {
@@ -57,10 +58,10 @@ public class ActiveMqArtemisTopicHandler implements IMqHandler {
 
     @Override
     public boolean create(SubscribeVo subVo) throws SubscribeTopicException {
-        Long subscribeId = subVo.getId();
-        Object lock = consumerLockMap.computeIfAbsent(subscribeId, id -> new Object());
+        String consumerKey = SubscribeManager.localConsumerKey(subVo);
+        Object lock = consumerLockMap.computeIfAbsent(consumerKey, id -> new Object());
         synchronized (lock) {
-            if (consumerMap.containsKey(subscribeId)) {
+            if (consumerMap.containsKey(consumerKey)) {
                 return true;
             }
             ISubscribeHandler subscribeHandler = SubscribeHandlerFactory.getHandler(subVo.getClassName());
@@ -92,7 +93,7 @@ public class ActiveMqArtemisTopicHandler implements IMqHandler {
                                 destinationName, subscriptionName, ex.getMessage(), ex);
                     }
                 });
-                consumerMap.put(subscribeId, new ArtemisTopicConsumerHolder(connectionFactory, connection, session, consumer));
+                consumerMap.put(consumerKey, new ArtemisTopicConsumerHolder(connectionFactory, connection, session, consumer));
                 logger.info("Artemis Topic 订阅启动成功，destination={}, subscriptionName={}, durable={}",
                         destinationName, subscriptionName, durable);
                 return true;
@@ -102,7 +103,7 @@ public class ActiveMqArtemisTopicHandler implements IMqHandler {
                 JmsUtils.closeConnection(connection);
                 closeConnectionFactory(connectionFactory);
                 logger.error(ex.getMessage(), ex);
-                throw new SubscribeTopicException(destinationName, subVo.getName(), ex.getMessage());
+                throw new SubscribeTopicException(destinationName, subVo.getName(), ex);
             }
         }
     }
@@ -115,15 +116,15 @@ public class ActiveMqArtemisTopicHandler implements IMqHandler {
 
     @Override
     public boolean isRunning(SubscribeVo subscribeVo) {
-        return consumerMap.containsKey(subscribeVo.getId());
+        return consumerMap.containsKey(SubscribeManager.localConsumerKey(subscribeVo));
     }
 
     @Override
     public void destroy(SubscribeVo subscribeVo) {
-        Long subscribeId = subscribeVo.getId();
-        Object lock = consumerLockMap.computeIfAbsent(subscribeId, id -> new Object());
+        String consumerKey = SubscribeManager.localConsumerKey(subscribeVo);
+        Object lock = consumerLockMap.computeIfAbsent(consumerKey, id -> new Object());
         synchronized (lock) {
-            ArtemisTopicConsumerHolder holder = consumerMap.remove(subscribeId);
+            ArtemisTopicConsumerHolder holder = consumerMap.remove(consumerKey);
             if (holder != null) {
                 holder.close();
             }

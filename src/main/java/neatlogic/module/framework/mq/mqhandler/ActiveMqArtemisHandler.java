@@ -20,6 +20,7 @@ import neatlogic.framework.exception.mq.SubscribeTopicException;
 import neatlogic.framework.mq.core.IMqHandler;
 import neatlogic.framework.mq.core.ISubscribeHandler;
 import neatlogic.framework.mq.core.SubscribeHandlerFactory;
+import neatlogic.framework.mq.core.SubscribeManager;
 import neatlogic.framework.mq.dto.HealthcheckResultVo;
 import neatlogic.framework.mq.dto.MqSendResultVo;
 import neatlogic.framework.mq.dto.SubscribeVo;
@@ -44,7 +45,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class ActiveMqArtemisHandler implements IMqHandler {
     private static final Logger logger = LoggerFactory.getLogger(ActiveMqArtemisHandler.class);
-    private static final Map<Long, ArtemisConsumerHolder> consumerMap = new ConcurrentHashMap<>();
+    private static final Map<String, ArtemisConsumerHolder> consumerMap = new ConcurrentHashMap<>();
 
     private final String brokerUrl = Config.JMS_URL();
     private final String user = Config.JMS_USER();
@@ -62,7 +63,7 @@ public class ActiveMqArtemisHandler implements IMqHandler {
 
     @Override
     public boolean create(SubscribeVo subVo) throws SubscribeTopicException {
-        if (!consumerMap.containsKey(subVo.getId())) {
+        if (!consumerMap.containsKey(SubscribeManager.localConsumerKey(subVo))) {
             ISubscribeHandler subscribeHandler = SubscribeHandlerFactory.getHandler(subVo.getClassName());
             if (subscribeHandler == null) {
                 throw new SubscribeHandlerNotFoundException(subVo.getClassName());
@@ -90,13 +91,13 @@ public class ActiveMqArtemisHandler implements IMqHandler {
                         logger.error("消费消息失败: {}", ex.getMessage(), ex);
                     }
                 });
-                consumerMap.put(subVo.getId(), new ArtemisConsumerHolder(connectionFactory, connection, session, consumer));
+                consumerMap.put(SubscribeManager.localConsumerKey(subVo), new ArtemisConsumerHolder(connectionFactory, connection, session, consumer));
             } catch (Exception ex) {
                 JmsUtils.closeMessageConsumer(consumer);
                 JmsUtils.closeSession(session);
                 JmsUtils.closeConnection(connection);
                 closeConnectionFactory(connectionFactory);
-                throw new SubscribeTopicException(topicName, subVo.getName(), ex.getMessage());
+                throw new SubscribeTopicException(topicName, subVo.getName(), ex);
             }
         }
         return true;
@@ -110,12 +111,12 @@ public class ActiveMqArtemisHandler implements IMqHandler {
 
     @Override
     public boolean isRunning(SubscribeVo subscribeVo) {
-        return consumerMap.containsKey(subscribeVo.getId());
+        return consumerMap.containsKey(SubscribeManager.localConsumerKey(subscribeVo));
     }
 
     @Override
     public void destroy(SubscribeVo subscribeVo) {
-        ArtemisConsumerHolder holder = consumerMap.remove(subscribeVo.getId());
+        ArtemisConsumerHolder holder = consumerMap.remove(SubscribeManager.localConsumerKey(subscribeVo));
         if (holder != null) {
             holder.close();
         }

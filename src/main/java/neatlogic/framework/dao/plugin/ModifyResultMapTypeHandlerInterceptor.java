@@ -56,11 +56,17 @@ public class ModifyResultMapTypeHandlerInterceptor implements Interceptor {
     public Object intercept(Invocation invocation) throws Throwable {
         Method method = invocation.getMethod();
         if (Objects.equals(method.getName(), "query")) {
+            MappedStatement previousStatement = mappedStatementThreadLocal.get();
             try {
                 mappedStatementThreadLocal.set((MappedStatement) invocation.getArgs()[0]);
                 return invocation.proceed();
             } finally {
-                mappedStatementThreadLocal.remove();
+                // 动态 SQL 读取元数据时会嵌套查询，返回后仍需处理外层结果的类型映射。
+                if (previousStatement == null) {
+                    mappedStatementThreadLocal.remove();
+                } else {
+                    mappedStatementThreadLocal.set(previousStatement);
+                }
             }
         } else {
             try {

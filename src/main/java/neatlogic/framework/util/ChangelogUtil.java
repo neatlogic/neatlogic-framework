@@ -26,20 +26,28 @@ import org.dom4j.Element;
 import org.dom4j.io.SAXReader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.ResourcePatternResolver;
+import org.springframework.util.ResourceUtils;
+import org.springframework.web.util.UriUtils;
 
-import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URL;
+import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.*;
-import java.util.jar.JarEntry;
-import java.util.jar.JarFile;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 public class ChangelogUtil {
     static Logger logger = LoggerFactory.getLogger(ChangelogUtil.class);
+    private static final Pattern MODULE_JAR_NAME = Pattern.compile("(.+?)-([0-9][A-Za-z0-9._+~-]*)\\.jar");
 
 
     /**
@@ -61,7 +69,7 @@ public class ChangelogUtil {
             if (StringUtils.isNotBlank(neatlogicE.attributeValue("isCommercial"))) {
                 isCommercial = Boolean.parseBoolean(neatlogicE.attributeValue("isCommercial"));
             }
-            String moduleId, moduleName, urlMapping, moduleDescription, version, group, groupName, groupSort, groupDescription;
+            String moduleId, moduleName, urlMapping, moduleDescription, group, groupName, groupSort, groupDescription;
             moduleId = neatlogicE.attributeValue("id");
             moduleName = neatlogicE.attributeValue("name");
             urlMapping = neatlogicE.attributeValue("urlMapping");
@@ -72,46 +80,68 @@ public class ChangelogUtil {
             groupDescription = neatlogicE.attributeValue("groupDescription");
             ModuleVo moduleVo = new ModuleVo(moduleId, moduleName, urlMapping, moduleDescription, group, groupName, groupSort, groupDescription, path, parent, isCommercial);
             moduleVoList.add(moduleVo);
-            ChangelogUtil.setVersionAndLastModified(moduleVo);
+            setVersionAndLastModified(moduleVo, resource);
         }
         return moduleVoList;
     }
 
     /**
-     * 根据context.xml path 获取 pom.properties path
-     * 并设置模块的版本和最后修改时间
+     * 按模块的 Servlet 配置路径读取制品版本和修改时间。
      */
     public static void setVersionAndLastModified(ModuleVo moduleVo) {
-        // 获取资源的URL
-        String pomPropertiesPath = null;
-        URL resourceUrl = Config.class.getClassLoader().getResource(moduleVo.getPath());
-        if (resourceUrl != null) {
-            try {
-                // 如果资源在JAR文件中，获取JAR文件的URL
-                String jarUrl = resourceUrl.toString().replaceFirst("jar:file:", "").replaceFirst("!.*", "");
-                File jar = new File(jarUrl);
-                if (jar.exists()) {
-                    moduleVo.setLastModified(new Date(jar.lastModified()));
-                }
-                try (JarFile jarFile = new JarFile(jarUrl)) {
-                    Enumeration<JarEntry> entries = jarFile.entries();
-                    while (entries.hasMoreElements()) {
-                        JarEntry entry = entries.nextElement();
-                        String entryName = entry.getName();
-                        if (entryName.endsWith("pom.properties")) {
-                            pomPropertiesPath = entryName;
-                            break;
-                        }
-                    }
-                }
-            } catch (Exception ignored) {
-            }
-        }
+        setVersionAndLastModified(moduleVo, new ClassPathResource(moduleVo.getPath(), Config.class.getClassLoader()));
+    }
 
-        if (StringUtils.isBlank(pomPropertiesPath)) {
-            pomPropertiesPath = "META-INF/maven/com.neatlogic/neatlogic-" + moduleVo.getId() + "/pom.properties";
+    /** 使用实际扫描到的配置定位 JAR，缺少 Maven 元数据时从制品文件名读取版本。 */
+    private static void setVersionAndLastModified(ModuleVo moduleVo, Resource resource) {
+        try {
+            moduleVo.setLastModified(new Date(resource.lastModified()));
+        } catch (IOException ex) {
+            logger.debug("无法读取模块 {} 制品的修改时间", moduleVo.getId(), ex);
         }
-        moduleVo.setVersion(Config.getProperty(pomPropertiesPath, "version"));
+        try {
+            URL resourceUrl = resource.getURL();
+            String location = resourceUrl.toExternalForm();
+            int entrySeparator = location.lastIndexOf(ResourceUtils.JAR_URL_SEPARATOR);
+            if (ResourceUtils.isJarURL(resourceUrl) && entrySeparator >= 0) {
+                int filenameStart = location.lastIndexOf('/', entrySeparator - 1) + 1;
+                String filename = UriUtils.decode(location.substring(filenameStart, entrySeparator), StandardCharsets.UTF_8);
+                Matcher jarName = MODULE_JAR_NAME.matcher(filename);
+                String artifactId = StringUtils.substringBeforeLast(filename, ".jar");
+                String filenameVersion = null;
+                if (jarName.matches()) {
+                    artifactId = jarName.group(1);
+                    filenameVersion = jarName.group(2);
+                }
+                String archiveRoot = location.substring(0, entrySeparator + ResourceUtils.JAR_URL_SEPARATOR.length());
+                String version = readModuleJarVersion(resourceUrl, archiveRoot, artifactId);
+                moduleVo.setVersion(StringUtils.defaultIfBlank(version, filenameVersion));
+                return;
+            }
+        } catch (IOException | IllegalArgumentException ex) {
+            logger.debug("无法定位模块 {} 的制品", moduleVo.getId(), ex);
+        }
+        // 保留开发环境直接从类目录获取 Maven 版本的方式。
+        moduleVo.setVersion(Config.getProperty("META-INF/maven/com.neatlogic/neatlogic-" + moduleVo.getId() + "/pom.properties", "version"));
+    }
+
+    /** 只读取当前 JAR 自身的 Maven 元数据，避免误用打入同包的依赖版本。 */
+    private static String readModuleJarVersion(URL resourceUrl, String archiveRoot, String artifactId) {
+        try {
+            URL metadataUrl = new URL(resourceUrl, archiveRoot + "META-INF/maven/com.neatlogic/" + artifactId + "/pom.properties");
+            URLConnection connection = metadataUrl.openConnection();
+            connection.setUseCaches(false);
+            try (InputStream input = connection.getInputStream()) {
+                Properties properties = new Properties();
+                properties.load(input);
+                return StringUtils.trimToNull(properties.getProperty("version"));
+            }
+        } catch (FileNotFoundException ignored) {
+            return null;
+        } catch (IOException | IllegalArgumentException ex) {
+            logger.debug("无法读取 {} 的 Maven 版本", artifactId, ex);
+            return null;
+        }
     }
 
     /**

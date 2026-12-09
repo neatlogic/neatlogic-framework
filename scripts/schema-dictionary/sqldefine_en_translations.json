@@ -27873,8 +27873,8 @@
       "target": "Primary key index covering the processtask_id, lcu, lcd fields, suitable for uniquely identifying records and queries that join the primary table."
     },
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/index.json#tables[0].description": {
-      "source": "知识圈表 可用于知识库相关数据的查询、筛选和报表展示。",
-      "target": "The knowledge circle table is used for querying, filtering, and reporting on data related to the knowledge base."
+      "source": "存储知识库基础信息，可用于查询、筛选和报表展示。",
+      "target": "Stores knowledge base information for queries, filtering, and reports."
     },
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/index.json#tables[10].description": {
       "source": "知识文档行配置 可用于知识库相关数据的查询、筛选和报表展示。",
@@ -27917,8 +27917,8 @@
       "target": "Knowledge base template can be used for enabling status filtering and time dimension statistics in report queries related to the knowledge base."
     },
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/index.json#tables[1].description": {
-      "source": "知识圈用户表 可用于知识库相关的关联查询等报表查询场景。",
-      "target": "The knowledge circle user table is used for related queries and report queries related to the knowledge base."
+      "source": "存储知识库与审批人、成员的关联，可用于关联查询和报表展示。",
+      "target": "Stores the associations between knowledge bases and their approvers and members for joins and reports."
     },
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/index.json#tables[2].description": {
       "source": "知识文档 可用于知识库相关的时间维度统计、关联查询等报表查询场景。",
@@ -27953,8 +27953,8 @@
       "target": "The knowledge document row is used for related queries in the knowledge base and report queries."
     },
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_circle.json#description": {
-      "source": "知识圈表 可用于知识库相关数据的查询、筛选和报表展示。",
-      "target": "The knowledge circle table is used for querying, filtering, and reporting on data related to the knowledge base."
+      "source": "存储知识库基础信息，可用于查询、筛选和报表展示。",
+      "target": "Stores knowledge base information for queries, filtering, and reports."
     },
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_circle.json#fields[0].description": {
       "source": "主键，作为当前表记录的主键或唯一定位字段。",
@@ -27969,12 +27969,12 @@
       "target": "Primary key index covering the ID field, suitable for uniquely identifying records and queries that join the primary table."
     },
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_circle_user.json#description": {
-      "source": "知识圈用户表 可用于知识库相关的关联查询等报表查询场景。",
-      "target": "The knowledge circle user table is used for related queries and report queries related to the knowledge base."
+      "source": "存储知识库与审批人、成员的关联，可用于关联查询和报表展示。",
+      "target": "Stores the associations between knowledge bases and their approvers and members for joins and reports."
     },
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_circle_user.json#fields[0].description": {
-      "source": "知识圈ID，作为当前表记录的主键或唯一定位字段。",
-      "target": "Knowledge circle ID, used as the primary key or unique identifier for records in this table."
+      "source": "关联的知识库 ID，是联合主键的一部分。",
+      "target": "Associated knowledge base ID, part of the composite primary key."
     },
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_circle_user.json#fields[1].description": {
       "source": "用户/角色/分组UUID，作为当前表记录的主键或唯一定位字段。",
@@ -28013,8 +28013,8 @@
       "target": "ID."
     },
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_document.json#fields[4].description": {
-      "source": "知识圈id。",
-      "target": "Knowledge circle ID."
+      "source": "知识库 ID。",
+      "target": "Knowledge base ID."
     },
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_document.json#fields[5].description": {
       "source": "是否删除。",
@@ -28305,8 +28305,8 @@
       "target": "Name."
     },
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_document_type.json#fields[2].description": {
-      "source": "知识圈ID。",
-      "target": "Knowledge circle ID."
+      "source": "知识库 ID。",
+      "target": "Knowledge base ID."
     },
     "neatlogic-knowledge/src/main/resources/neatlogic/resources/knowledge/sqldefine/tables/knowledge_document_type.json#fields[3].description": {
       "source": "父类型ID。",
@@ -32112,8 +32112,8 @@
     "监管报送策略执行记录表": "Regulatory Reporting Strategy Execution Record Table",
     "监管报送策略执行阶段表": "Regulatory Reporting Strategy Execution Stage Table",
     "监管报送策略表": "Regulatory Reporting Policy Table",
-    "知识圈用户表": "Knowledge Circle User Table",
-    "知识圈表": "Knowledge Graph Table",
+    "知识库用户表": "Knowledge Base User Table",
+    "知识库表": "Knowledge Base Table",
     "知识库feishu_medias_mapping表": "knowledge_base_feshe_medias_mapping Table",
     "知识库操作记录表": "Knowledge Base Operation Log Table",
     "知识库操作记录详情表": "Knowledge Base Operation Record Details Table",
@@ -32865,7 +32865,7 @@
     "目标视图uuid": "The target view UUID",
     "目标配置项ID": "Target Configuration Item ID",
     "知识id": "Knowledge ID",
-    "知识圈ID": "Knowledge Circle ID",
+    "知识库 ID": "Knowledge Base ID",
     "知识文档id": "Knowledge Document ID",
     "矩阵UUID": "Matrix UUID",
     "矩阵uuid": "Matrix UUID",

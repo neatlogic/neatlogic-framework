@@ -22,6 +22,8 @@ import java.io.Serializable;
 import java.util.Date;
 
 public class ModuleVo implements Serializable {
+    private static final long serialVersionUID = 6227341937394632108L;
+
     @EntityField(name = "模块id", type = ApiParamType.STRING)
     private String id;
     @EntityField(name = "模块名", type = ApiParamType.STRING)
@@ -55,10 +57,33 @@ public class ModuleVo implements Serializable {
     private String parent;
     @EntityField(name = "是否商业模块", type = ApiParamType.BOOLEAN)
     private boolean isCommercial;
+    @EntityField(name = "是否为仅展示安装信息的商业扩展", type = ApiParamType.BOOLEAN)
+    private Boolean commercialExtension;
     @EntityField(name = "模块修改时间，即jar的最后修改时间", type = ApiParamType.LONG)
     private Date lastModified;
 
     public ModuleVo() {
+    }
+
+    /** 复制注册信息，以便查询接口独立填充当前租户的模块数据。 */
+    public ModuleVo(ModuleVo source) {
+        this.id = source.id;
+        this.name = source.name;
+        this.description = source.description;
+        this.version = source.version;
+        this.changelogVersion = source.changelogVersion;
+        this.group = source.group;
+        this.groupName = source.groupName;
+        this.groupDescription = source.groupDescription;
+        this.groupSort = source.groupSort;
+        this.hasInitialData = source.hasInitialData;
+        this.closedSourceUniqueKey = source.closedSourceUniqueKey;
+        this.urlMapping = source.urlMapping;
+        this.path = source.path;
+        this.parent = source.parent;
+        this.isCommercial = source.isCommercial;
+        this.commercialExtension = source.commercialExtension;
+        this.lastModified = source.lastModified;
     }
 
     public ModuleVo(String id, String name, String urlMapping, String moduleDescription, String group, String groupName, String groupSort, String groupDescription, String path, String parent, boolean isCommercial) {
@@ -93,6 +118,16 @@ public class ModuleVo implements Serializable {
 
     public void setCommercial(boolean commercial) {
         isCommercial = commercial;
+    }
+
+    /** 是否为模块管理页补充的商业扩展安装记录。 */
+    public Boolean getCommercialExtension() {
+        return commercialExtension;
+    }
+
+    /** 标记仅用于模块管理页展示的商业扩展。 */
+    public void setCommercialExtension(Boolean commercialExtension) {
+        this.commercialExtension = commercialExtension;
     }
 
     public void setHasInitialData(boolean hasInitialData) {

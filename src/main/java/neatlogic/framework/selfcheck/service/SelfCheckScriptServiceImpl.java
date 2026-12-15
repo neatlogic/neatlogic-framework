@@ -307,13 +307,14 @@ public class SelfCheckScriptServiceImpl implements SelfCheckScriptService {
         return null;
     }
 
-    /** 请求和响应分别限制为 1MB，防止复制到 Guest Context 时放大内存占用。 */
+    /** 变量、请求和响应分别限制为 1MB，防止复制到 Guest Context 时放大内存占用。 */
     private SelfCheckScriptResultVo checkContextSize(SelfCheckScriptContextVo contextVo) {
         if (contextVo == null) {
             return null;
         }
         try {
-            if (jsonBytes(contextVo.getRequest()) > MAX_CONTEXT_MEMBER_BYTES
+            if (jsonBytes(contextVo.getVariables()) > MAX_CONTEXT_MEMBER_BYTES
+                    || jsonBytes(contextVo.getRequest()) > MAX_CONTEXT_MEMBER_BYTES
                     || jsonBytes(contextVo.getResponse()) > MAX_CONTEXT_MEMBER_BYTES) {
                 SelfCheckScriptResultVo resultVo = createResult(SelfCheckScriptStatus.SCRIPT_RESULT_ERROR, false, false);
                 resultVo.setMessage("SELF_CHECK_SCRIPT_CONTEXT_TOO_LARGE");

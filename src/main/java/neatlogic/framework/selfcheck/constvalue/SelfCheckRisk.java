@@ -17,5 +17,7 @@ public enum SelfCheckRisk {
     /** 只读检查，不产生需要清理的业务数据。 */
     READ_ONLY,
     /** 检查可能写入数据，执行后必须调用 API 自身的幂等清理逻辑。 */
-    SELF_CLEANING
+    SELF_CLEANING,
+    /** 产生无法回滚的外部影响，仅允许单次执行。 */
+    EXTERNAL_EFFECT
 }

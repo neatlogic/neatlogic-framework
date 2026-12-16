@@ -44,7 +44,7 @@
     </select>
 
     <select id="getUserGrants" resultType="java.lang.String">
-        SELECT USER FROM mysql.user WHERE USER = '${value}';
+        SELECT USER FROM mysql.user WHERE USER = '${value}'
     </select>
 
     <update id="updateDatabaseUserPwd">

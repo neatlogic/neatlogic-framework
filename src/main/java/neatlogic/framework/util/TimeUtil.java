@@ -4,6 +4,9 @@ import com.alibaba.fastjson.JSONObject;
 import neatlogic.framework.exception.type.ParamIrregularException;
 import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.time.DateUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
@@ -25,6 +28,8 @@ import static org.apache.commons.lang3.time.DateUtils.toCalendar;
  * @create: 2020-03-09 17:01
  **/
 public class TimeUtil {
+
+    private static final Logger logger = LoggerFactory.getLogger(TimeUtil.class);
 
     public static final String YYYY_MM_DD_HH_MM_SS = "yyyy-MM-dd HH:mm:ss";
     public static final String YYYY_MM_DD_HH_MM_SS_SSS = "yyyy-MM-dd HH:mm:ss.SSS";
@@ -308,6 +313,23 @@ public class TimeUtil {
     public static String convertDateToString(Date date, String format) {
         SimpleDateFormat sdf = new SimpleDateFormat(format);
         return sdf.format(date);
+    }
+
+    public static Date convertStringToDate(String dataStr) {
+        try {
+            return DateUtils.parseDate(
+                    dataStr,
+                    "yyyy-MM-dd HH:mm:ss.SSS",
+                    "yyyy-MM-dd HH:mm:ss",
+                    "yyyy-MM-dd HH:mm",
+                    "yyyy-MM-dd HH",
+                    "yyyy-MM-dd",
+                    "yyyy-MM",
+                    "yyyy");
+        } catch (ParseException e) {
+            logger.error("{}, {}", dataStr, e.getMessage(), e);
+        }
+        return null;
     }
 
     public static Date convertStringToDate(String dataStr, String format) {

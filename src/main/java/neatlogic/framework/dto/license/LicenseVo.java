@@ -54,7 +54,26 @@ public class LicenseVo implements Serializable {
     private List<LicenseModuleVo> modulesPolicy;
 
     public Boolean getIsValid() {
-        return StringUtils.isNotBlank(dbUrl) && Config.DB_URL().equalsIgnoreCase(dbUrl);
+        //dbUrl只比对问号前面的部分
+        return StringUtils.isNotBlank(dbUrl) && isSameJdbcUrlMainPartIgnoreCase(Config.DB_URL(),dbUrl);
+    }
+
+    private static String getJdbcUrlMainPart(String url) {
+        if (url == null) {
+            return null;
+        }
+
+        int index = url.indexOf('?');
+        return index >= 0 ? url.substring(0, index) : url;
+    }
+
+    public static boolean isSameJdbcUrlMainPartIgnoreCase(String url1, String url2) {
+        String mainPart1 = getJdbcUrlMainPart(url1);
+        String mainPart2 = getJdbcUrlMainPart(url2);
+        if (mainPart1 == null || mainPart2 == null) {
+            return false;
+        }
+        return mainPart1.equalsIgnoreCase(mainPart2);
     }
 
     public Long getEndDate() {

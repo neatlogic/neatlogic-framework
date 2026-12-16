@@ -21,7 +21,7 @@ import java.lang.annotation.Target;
 
 /**
  * 显式声明 API 可用于功能自检。
- * 未标记的 API 不得出现在自检目标列表，也不得通过自检执行器调用。
+ * 声明出厂自检配置。未标记的 API 可由租户管理员在接口管理中配置为自检目标。
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
@@ -31,6 +31,15 @@ public @interface SelfCheckApi {
 
     /** 选择 API 时建议使用的默认验真脚本。 */
     String defaultScript() default "";
+
+    /** 响应中表示停止轮询的顶层布尔字段。仅显式返回 true 时停止重试，验真结果仍由脚本决定。 */
+    String stopPollingField() default "";
+
+    /** 所属模块提供的请求表单与默认执行策略 JSON 资源，未声明时使用 JSON 编辑器。 */
+    String formConfig() default "";
+
+    /** 由目标自身生成或解释的模板变量，场景执行器不替换。 */
+    String[] reservedVariables() default {};
 
     /** 请求参数中需要脱敏的 JSON 路径。 */
     String[] sensitiveParamPathList() default {};

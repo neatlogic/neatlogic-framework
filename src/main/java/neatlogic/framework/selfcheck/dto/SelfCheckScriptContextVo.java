@@ -20,6 +20,7 @@ import java.util.List;
 
 /** 仅包含可安全复制到 JavaScript 沙箱的数据。 */
 public class SelfCheckScriptContextVo {
+    private JSONObject variables = new JSONObject();
     private JSONObject request;
     private Object response;
     private JSONObject target;
@@ -31,12 +32,23 @@ public class SelfCheckScriptContextVo {
     /** 构造传入脚本的纯 JSON 对象，不向脚本暴露 Java 实例。 */
     public JSONObject toScriptJson() {
         JSONObject jsonObject = new JSONObject(true);
+        jsonObject.put("variables", variables);
         jsonObject.put("request", request);
         jsonObject.put("response", response);
         jsonObject.put("target", target);
         jsonObject.put("run", run);
         jsonObject.put("timing", timing);
         return jsonObject;
+    }
+
+    /** 获取本次场景已发布的变量。 */
+    public JSONObject getVariables() {
+        return variables;
+    }
+
+    /** 提供当前步骤执行前的变量快照。 */
+    public void setVariables(JSONObject variables) {
+        this.variables = variables;
     }
 
     public JSONObject getRequest() {

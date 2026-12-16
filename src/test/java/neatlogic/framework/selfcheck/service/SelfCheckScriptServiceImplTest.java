@@ -31,6 +31,17 @@ public class SelfCheckScriptServiceImplTest {
         SERVICE.destroy();
     }
 
+    /** 条件与验真均能访问变量，但脚本写操作不能回写场景。 */
+    @Test
+    public void shouldIsolateVariables() {
+        SelfCheckScriptContextVo context = new SelfCheckScriptContextVo();
+        context.getVariables().put("alertId", "9007199254740993");
+        SelfCheckScriptResultVo result = SERVICE.execute(
+                "const id = context.variables.alertId; context.variables.alertId = null; return id === '9007199254740993';", context, 3);
+        Assert.assertEquals(SelfCheckScriptStatus.SUCCEED.name(), result.getStatus());
+        Assert.assertEquals("9007199254740993", context.getVariables().getString("alertId"));
+    }
+
     @Test
     public void shouldExecuteBooleanResultAndCaptureConsole() {
         SelfCheckScriptContextVo contextVo = new SelfCheckScriptContextVo();

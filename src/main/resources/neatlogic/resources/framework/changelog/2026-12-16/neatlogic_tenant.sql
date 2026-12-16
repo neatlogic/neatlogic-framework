@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS `selfcheck_api_config` (
+  `api_token` varchar(255) COLLATE utf8mb4_bin NOT NULL COMMENT '规范化的接口标识',
+  `handler` varchar(512) COLLATE utf8mb4_bin NOT NULL COMMENT '配置时的处理器完整类名',
+  `config_mode` varchar(16) NOT NULL DEFAULT 'CUSTOM' COMMENT '配置方式',
+  `is_active` tinyint NOT NULL DEFAULT '0' COMMENT '是否启用自检',
+  `risk` varchar(20) COLLATE utf8mb4_bin NOT NULL COMMENT '执行影响',
+  `default_script` mediumtext COLLATE utf8mb4_bin COMMENT '默认验真脚本',
+  `form_config` mediumtext COLLATE utf8mb4_bin COMMENT '请求表单配置',
+  `execution_config` mediumtext COLLATE utf8mb4_bin COMMENT '默认执行策略',
+  `stop_polling_field` varchar(255) COLLATE utf8mb4_bin DEFAULT NULL COMMENT '停止轮询的响应字段',
+  `reserved_variables` text COLLATE utf8mb4_bin COMMENT '保留变量列表',
+  `sensitive_param_path_list` text COLLATE utf8mb4_bin COMMENT '请求脱敏路径列表',
+  `sensitive_result_path_list` text COLLATE utf8mb4_bin COMMENT '响应脱敏路径列表',
+  `version` int NOT NULL DEFAULT '1' COMMENT '配置版本',
+  `fcu` varchar(50) COLLATE utf8mb4_bin DEFAULT NULL COMMENT '创建人',
+  `lcu` varchar(50) COLLATE utf8mb4_bin DEFAULT NULL COMMENT '最后修改人',
+  `fcd` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `lcd` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后修改时间',
+  PRIMARY KEY (`api_token`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='功能自检接口配置';

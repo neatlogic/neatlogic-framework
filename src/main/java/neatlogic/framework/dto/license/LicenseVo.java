@@ -18,6 +18,7 @@ import neatlogic.framework.common.constvalue.ApiParamType;
 import neatlogic.framework.common.util.ModuleUtil;
 import neatlogic.framework.dto.module.ModuleVo;
 import neatlogic.framework.restful.annotation.EntityField;
+import neatlogic.framework.util.LicenseUtil;
 import org.apache.commons.lang3.StringUtils;
 
 import java.io.Serial;
@@ -54,7 +55,26 @@ public class LicenseVo implements Serializable {
     private List<LicenseModuleVo> modulesPolicy;
 
     public Boolean getIsValid() {
-        return StringUtils.isNotBlank(dbUrl) && Config.DB_URL().equalsIgnoreCase(dbUrl);
+        //dbUrl只比对问号前面的部分
+        return StringUtils.isNotBlank(dbUrl) && isSameJdbcUrlMainPartIgnoreCase(Config.DB_URL(),dbUrl);
+    }
+
+    private static String getJdbcUrlMainPart(String url) {
+        if (url == null) {
+            return null;
+        }
+
+        int index = url.indexOf('?');
+        return index >= 0 ? url.substring(0, index) : url;
+    }
+
+    public static boolean isSameJdbcUrlMainPartIgnoreCase(String url1, String url2) {
+        String mainPart1 = getJdbcUrlMainPart(url1);
+        String mainPart2 = getJdbcUrlMainPart(url2);
+        if (mainPart1 == null || mainPart2 == null) {
+            return false;
+        }
+        return mainPart1.equalsIgnoreCase(mainPart2);
     }
 
     public Long getEndDate() {
@@ -135,5 +155,9 @@ public class LicenseVo implements Serializable {
 
     public void setModulesPolicy(List<LicenseModuleVo> modulesPolicy) {
         this.modulesPolicy = modulesPolicy;
+    }
+
+    public static void main(String[] args) {
+        System.out.println(LicenseUtil.deLicense("GssC9yZ8aTjJOWw2rIA9Q3I4gRtPSE/u5qZi7mFXo4Omyj+WlR6L0CDSyWneBxFQxFuStxrrHQnDXTuYhm5ScpfNLe6r2qRmMT7CQEw+56gi9J2wTUoG7y59BpeGkhRxkEWsSVfdHwW7pFXrvJIaMmqxfY6icOWPpUZjRV88wJWsRtklJkKQfI1athwsMo76EtiqXDj5U2D/8LeIq4gX7HV/WEkGh3VhESrDPp7agM/KFYe6M02FdBXqX7faiCjkgPW+UsuVRJA2j+rvVqTBmPdhkmihbh7hAkTRP8fYTUSb/XwHVVud3qXgxlcPVx8UC+nF7VcMlC0ELUjSR5Szijn3KJGLMlVqJpC9CfZeJyvirrp9l4/XpIs8WwA9e5JoX5vpeEl7LpXHWGpKmkmBSafDs7jhpTw0/bS5QDsGAIcUWfwtubB3UjjkbNqY5CJahm/49mjnCC56D7bDpLxdvaVW7jpZZKrvH0JQit1z3DhbjimuR8O+4KmB4gh+hd05EBX9t9esMcgjDYRwa3GO6csE/aEvIsFWxF2FNOSG8cz4/hqFGAR0mhNTr9hQ4CEg08v3xSeLFd14Rc3uxkKtJgLNNK5cHzvZ6tuVo22wJ9GPanVIi6zy9RBTGIlyxW08A2pJIO+v9AP5jYZ1bHkOP4d/c31KAQNY8AUFENOmtlsl+N2ZMNnzfFSUXgLfVc/JwaL5QmgbQ6xESWShcmQamI0KPsNUBlesGpNXDd7kGj0u+0qsLYJ3YBGZFpSa42iA6XXX2GS+MDrLzn8o8J0Tqsfv7rBu2xQLaVsBhpeXbfr56qIRffU0hKd8VwdUS5psxGWCQYzHUPKf2x5WwZwZV5SugQ7jzxTmAfGn+J6RTTd0yIDkbydZJZCFN8LZvIYB8q2e2YHhvOO+4m+bs5QJqcBdeniWpv6+ijtBwtq+qoSK0d3H/geNGnnN95N5r8jWTPwetBje1OFcnRe/spejSAeSsTpwnJOlcI8p24XqIZ6de+Syvu4WHGPdJY0/YlncZjLkLX5SD2/F04tcwRWikpkqBS143IYHSZHTiDr2RYt7Bn+Kr0DYfIaydxCb7dIVMQ7qsApE+d+ROuur6lLoWcQjd4mSHdn6v88ZFr8RCHcrtp1othTETTRpGcgW/MQWMkFlLbplm/hz2FYeOY2Xpqm/g/m6sZdz4GEv+Z8bbEKweSDI+8dNfELSmge1vHTc53PVmw1rbF/HU8sLb+vlhgg3c/XbKRoAWE1NnxxpT/ZNf9wlEEc3DXxSEEiqDqYzWsnfpzJeyWu4nE6tpHOgB4y/n/+c7FbVFG9RkAqNn4C4K+ktEDbfpAwtS91ioBSZlljIYb/0AL0j2DpGBHXNJjVlSXKDlkT0XmIsnZvYBD5KDFGc2likzjFQj1wpKF3aIjrDpsC22GC8mJoESVljAAUAGFwGVmzZIHz+++TDx41vkS/x9X1Kcjfe/oC2QA9wH6Y24e5jAKLjQFlMJRy+ZkUHSPFYa0jl+yDHTmDfn2ekRgt+oiB1Bw5qvNH19MiUbTlO8jm3CR/ilpZmWWEPaVbDJOd3B77TkPRX8ED6mAs2lqGIDuHB8YVco92AcJv0OJf/0e4esObtd3lAbgXyeYOvpkiYhFQBx8UV5v9o2LSwM/RmTouJyG6WhvGbVPe3G2SdPqWHekgfjTjI4QFu8NOhOUZS7BVUT42V946ffUc=#A+imXV5r4wmpbCcjPZG3TDb0EscLCqejFcdDnJ3x1cBR7ijM7EnTrJjLkVJCEDhoAMEvavxde2+ZCkLPZg4frTdEaRvJ4768Cx0D7tB2xbFSGtZkMEQoktnK8Rl4ar0s1N2FcBE4JPXKmwJAAeO/DrACn4q+i+Dm6Rfkh8Z7s7Q=",Config.LICENSE_PK()).getDbUrl());
     }
 }

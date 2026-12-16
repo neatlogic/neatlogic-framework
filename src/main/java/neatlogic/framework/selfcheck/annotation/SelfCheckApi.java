@@ -21,7 +21,7 @@ import java.lang.annotation.Target;
 
 /**
  * 显式声明 API 可用于功能自检。
- * 未标记的 API 不得出现在自检目标列表，也不得通过自检执行器调用。
+ * 声明出厂自检配置。未标记的 API 可由租户管理员在接口管理中配置为自检目标。
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)

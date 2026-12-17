@@ -24,21 +24,20 @@ public class AuditFileConfigTest {
         properties.setProperty("audit.file.max.size", "64KB");
         Config.loadAuditFileConfig(properties);
         assertEquals(200, Config.AUDIT_FILE_MAX_COUNT());
-        assertEquals("64KB", Config.AUDIT_FILE_MAX_SIZE("30mb"));
+        assertEquals("64KB", Config.AUDIT_FILE_MAX_SIZE());
     }
 
-    /** 移除配置后恢复原数量，并按审计类型分别取默认大小。 */
+    /** 移除配置后恢复默认的文件数量和统一的文件大小。 */
     @Test
     public void restoresDefaultsAfterRemoval() {
         properties.setProperty("audit.file.max.count", "1");
         properties.setProperty("audit.file.max.size", "50MB");
         Config.loadAuditFileConfig(properties);
         assertEquals(1, Config.AUDIT_FILE_MAX_COUNT());
-        assertEquals("50MB", Config.AUDIT_FILE_MAX_SIZE("30mb"));
+        assertEquals("50MB", Config.AUDIT_FILE_MAX_SIZE());
         Config.loadAuditFileConfig(new Properties());
         assertEquals(100, Config.AUDIT_FILE_MAX_COUNT());
-        assertEquals("30mb", Config.AUDIT_FILE_MAX_SIZE("30mb"));
-        assertEquals("10MB", Config.AUDIT_FILE_MAX_SIZE("10MB"));
+        assertEquals("30mb", Config.AUDIT_FILE_MAX_SIZE());
     }
 
     /** 空值、非正数及格式错误的配置均回退到默认值。 */
@@ -49,7 +48,7 @@ public class AuditFileConfigTest {
             properties.setProperty("audit.file.max.size", invalid);
             Config.loadAuditFileConfig(properties);
             assertEquals(100, Config.AUDIT_FILE_MAX_COUNT());
-            assertEquals("30mb", Config.AUDIT_FILE_MAX_SIZE("30mb"));
+            assertEquals("30mb", Config.AUDIT_FILE_MAX_SIZE());
         }
     }
 }

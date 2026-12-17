@@ -47,8 +47,9 @@ public class AppenderManager {
             synchronized (AppenderManager.class) {
                 appender = appenderCache.get(id);
                 if (appender == null) {
+                    // 从系统配置中获取审计日志文件大小。
                     appender = new AppenderManager.Builder(auditType.getType(), auditType.getFileName())
-                            .withMaxFileSize(auditType.getMaxFileSize())
+                            .withMaxFileSize(Config.AUDIT_FILE_MAX_SIZE())
                             .build();
                     appenderCache.put(id, appender);
                 }
@@ -90,9 +91,8 @@ public class AppenderManager {
             rollingFileAppender.setRollingPolicy(fixedWindowRollingPolicy);
 
             SizeBasedTriggeringPolicy sizeBasedTriggeringPolicy = new SizeBasedTriggeringPolicy();
-            // 优先使用配置的文件大小，未配置时沿用当前审计类型的默认大小。
-            sizeBasedTriggeringPolicy.setMaxFileSize(
-                    FileSize.valueOf(Config.AUDIT_FILE_MAX_SIZE(maxFileSize)));
+            // 设置审计日志单个文件的滚动阈值。
+            sizeBasedTriggeringPolicy.setMaxFileSize(FileSize.valueOf(maxFileSize));
             rollingFileAppender.setTriggeringPolicy(sizeBasedTriggeringPolicy);
 
             PatternLayoutEncoder encoder = new PatternLayoutEncoder();

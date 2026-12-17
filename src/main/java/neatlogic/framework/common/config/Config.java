@@ -73,7 +73,7 @@ public class Config {
     private static String DATA_HOME;// 存储文件路径
     private static String AUDIT_HOME;// 审计日志存储文件路径
     private static volatile int AUDIT_FILE_MAX_COUNT = 100;// 每个租户每种审计日志的滚动文件数量
-    private static volatile String AUDIT_FILE_MAX_SIZE;// 单个审计日志文件的滚动阈值，未配置时沿用审计类型的默认值
+    private static volatile String AUDIT_FILE_MAX_SIZE;// 单个审计日志文件的滚动阈值，默认30mb
     private static int SERVER_HEARTBEAT_RATE;// 心跳频率
     private static int SERVER_HEARTBEAT_THRESHOLD;// 心跳失败上限次数
     private static int MQ_SUBSCRIBE_RECONNECT_PERIOD;//MQ连接重试间隔
@@ -367,28 +367,28 @@ public class Config {
         return AUDIT_FILE_MAX_COUNT;
     }
 
-    /** 优先使用统一配置的文件大小，否则使用当前审计类型的默认大小。 */
-    public static String AUDIT_FILE_MAX_SIZE(String defaultSize) {
-        return StringUtils.defaultIfBlank(AUDIT_FILE_MAX_SIZE, defaultSize);
+    /** 获取单个审计日志文件的滚动阈值。 */
+    public static String AUDIT_FILE_MAX_SIZE() {
+        return AUDIT_FILE_MAX_SIZE;
     }
 
     /** 独立校验审计日志配置，避免错误的文件大小中断其他配置项的加载。 */
     static void loadAuditFileConfig(Properties prop) {
         int count = NumberUtils.toInt(StringUtils.trim(prop.getProperty("audit.file.max.count")), 0);
         AUDIT_FILE_MAX_COUNT = count > 0 ? count : 100;
-        // 校验文件大小，配置无效时恢复各审计类型的默认大小。
-        String size = StringUtils.trimToNull(prop.getProperty("audit.file.max.size"));
+        // 审计日志单个文件的最大大小，默认30mb，配置无效时使用默认值。
+        String size = StringUtils.trimToNull(prop.getProperty("audit.file.max.size", "30mb"));
         if (size != null) {
             try {
                 if (FileSize.valueOf(size).getSize() <= 0) {
                     size = null;
                 }
             } catch (IllegalArgumentException e) {
-                logger.warn("audit.file.max.size 格式无效，使用审计类型的默认文件大小");
+                logger.warn("audit.file.max.size 格式无效，使用默认文件大小30mb");
                 size = null;
             }
         }
-        AUDIT_FILE_MAX_SIZE = size;
+        AUDIT_FILE_MAX_SIZE = StringUtils.defaultIfBlank(size, "30mb");
     }
 
     public static int SERVER_HEARTBEAT_RATE() {

@@ -77,7 +77,22 @@ public class AuditFileRefreshTest {
 
         NumberedAppender(File file, int index) throws IOException {
             setFile(file.getAbsolutePath());
-            FixedWindowRollingPolicy window = new FixedWindowRollingPolicy();
+            // 测试环境直接打开编号文件，避免依赖操作系统的符号链接权限。
+            FixedWindowRollingPolicy window = new FixedWindowRollingPolicy() {
+                @Override
+                public int rollover(int currentIndex) {
+                    // 复用生产代码的滚动文件编号计算及覆盖逻辑。
+                    int nextIndex = super.rollover(currentIndex);
+                    try {
+                        openIndex(nextIndex);
+                        rotations++;
+                    } catch (IOException e) {
+                        throw new AssertionError(e);
+                    }
+                    // 测试中已完成文件切换，跳过后续创建符号链接的操作。
+                    return -1;
+                }
+            };
             window.setParent(this);
             window.setMaxIndex(Config.AUDIT_FILE_MAX_COUNT());
             window.start();
@@ -111,17 +126,6 @@ public class AuditFileRefreshTest {
             currentlyActiveFile = new File(getFile() + "." + index);
             openFile(currentlyActiveFile.getAbsolutePath());
         }
-
-        /** 仅替代符号链接的创建，轮转时机、配置刷新和编号计算均走生产代码。 */
-//        @Override
-//        void attemptOpenFile(int currentIndex) {
-//            try {
-//                openIndex(currentIndex);
-//                rotations++;
-//            } catch (IOException e) {
-//                throw new AssertionError(e);
-//            }
-//        }
     }
 
     /** 按真实缓存键放入不同租户和类型的测试实例。 */

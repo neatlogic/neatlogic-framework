@@ -388,8 +388,11 @@ public class Config {
                 size = null;
             }
         }
-        AUDIT_FILE_MAX_COUNT = count;
-        AUDIT_FILE_MAX_SIZE = StringUtils.defaultIfBlank(size, "30mb");
+        // 成对更新审计日志文件数量和大小，避免轮转时读取到不同批次的配置。
+        synchronized (Config.class) {
+            AUDIT_FILE_MAX_COUNT = count;
+            AUDIT_FILE_MAX_SIZE = StringUtils.defaultIfBlank(size, "30mb");
+        }
     }
 
     public static int SERVER_HEARTBEAT_RATE() {

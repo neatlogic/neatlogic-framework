@@ -73,7 +73,7 @@ public class Config {
     private static String DATA_HOME;// 存储文件路径
     private static String AUDIT_HOME;// 审计日志存储文件路径
     private static volatile int AUDIT_FILE_MAX_COUNT = 100;// 每个租户每种审计日志的滚动文件数量
-    private static volatile FileSize AUDIT_FILE_MAX_SIZE;// 单个审计日志文件的滚动阈值，未配置时沿用审计类型的默认值
+    private static volatile String AUDIT_FILE_MAX_SIZE;// 单个审计日志文件的滚动阈值，未配置时沿用审计类型的默认值
     private static int SERVER_HEARTBEAT_RATE;// 心跳频率
     private static int SERVER_HEARTBEAT_THRESHOLD;// 心跳失败上限次数
     private static int MQ_SUBSCRIBE_RECONNECT_PERIOD;//MQ连接重试间隔
@@ -368,26 +368,27 @@ public class Config {
     }
 
     /** 优先使用统一配置的文件大小，否则使用当前审计类型的默认大小。 */
-    public static FileSize AUDIT_FILE_MAX_SIZE(String defaultSize) {
-        FileSize size = AUDIT_FILE_MAX_SIZE;
-        return size != null ? size : FileSize.valueOf(defaultSize);
+    public static String AUDIT_FILE_MAX_SIZE(String defaultSize) {
+        return StringUtils.defaultIfBlank(AUDIT_FILE_MAX_SIZE, defaultSize);
     }
 
     /** 独立校验审计日志配置，避免错误的文件大小中断其他配置项的加载。 */
     static void loadAuditFileConfig(Properties prop) {
         int count = NumberUtils.toInt(StringUtils.trim(prop.getProperty("audit.file.max.count")), 0);
         AUDIT_FILE_MAX_COUNT = count > 0 ? count : 100;
-        // 解析完成后一次更新，删除配置或配置无效时恢复各审计类型的默认大小。
-        FileSize fileSize = null;
+        // 校验文件大小，配置无效时恢复各审计类型的默认大小。
         String size = StringUtils.trimToNull(prop.getProperty("audit.file.max.size"));
         if (size != null) {
             try {
-                fileSize = FileSize.valueOf(size);
+                if (FileSize.valueOf(size).getSize() <= 0) {
+                    size = null;
+                }
             } catch (IllegalArgumentException e) {
                 logger.warn("audit.file.max.size 格式无效，使用审计类型的默认文件大小");
+                size = null;
             }
         }
-        AUDIT_FILE_MAX_SIZE = fileSize != null && fileSize.getSize() > 0 ? fileSize : null;
+        AUDIT_FILE_MAX_SIZE = size;
     }
 
     public static int SERVER_HEARTBEAT_RATE() {

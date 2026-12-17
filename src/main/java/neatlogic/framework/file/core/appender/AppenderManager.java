@@ -12,6 +12,7 @@
 
 package neatlogic.framework.file.core.appender;
 
+import ch.qos.logback.core.util.FileSize;
 import neatlogic.framework.asynchronization.taskmanager.AsyncTaskManager;
 import neatlogic.framework.asynchronization.threadlocal.TenantContext;
 import neatlogic.framework.common.config.Config;
@@ -89,8 +90,9 @@ public class AppenderManager {
             rollingFileAppender.setRollingPolicy(fixedWindowRollingPolicy);
 
             SizeBasedTriggeringPolicy sizeBasedTriggeringPolicy = new SizeBasedTriggeringPolicy();
-            // 未配置统一的滚动阈值时，保留当前审计类型的文件大小。
-            sizeBasedTriggeringPolicy.setMaxFileSize(Config.AUDIT_FILE_MAX_SIZE(maxFileSize));
+            // 优先使用配置的文件大小，未配置时沿用当前审计类型的默认大小。
+            sizeBasedTriggeringPolicy.setMaxFileSize(
+                    FileSize.valueOf(Config.AUDIT_FILE_MAX_SIZE(maxFileSize)));
             rollingFileAppender.setTriggeringPolicy(sizeBasedTriggeringPolicy);
 
             PatternLayoutEncoder encoder = new PatternLayoutEncoder();

@@ -17,14 +17,14 @@ public class AuditFileConfigTest {
         Config.loadAuditFileConfig(Config.getProperties());
     }
 
-    /** 数量支持超过原窗口上限，文件大小支持带单位的配置。 */
+    /** 数量支持超过原窗口上限，文件大小保留带单位的配置字符串。 */
     @Test
     public void usesConfiguredLimits() {
         properties.setProperty("audit.file.max.count", "200");
         properties.setProperty("audit.file.max.size", "64KB");
         Config.loadAuditFileConfig(properties);
         assertEquals(200, Config.AUDIT_FILE_MAX_COUNT());
-        assertEquals(64 * 1024, Config.AUDIT_FILE_MAX_SIZE("30mb").getSize());
+        assertEquals("64KB", Config.AUDIT_FILE_MAX_SIZE("30mb"));
     }
 
     /** 移除配置后恢复原数量，并按审计类型分别取默认大小。 */
@@ -34,21 +34,22 @@ public class AuditFileConfigTest {
         properties.setProperty("audit.file.max.size", "50MB");
         Config.loadAuditFileConfig(properties);
         assertEquals(1, Config.AUDIT_FILE_MAX_COUNT());
+        assertEquals("50MB", Config.AUDIT_FILE_MAX_SIZE("30mb"));
         Config.loadAuditFileConfig(new Properties());
         assertEquals(100, Config.AUDIT_FILE_MAX_COUNT());
-        assertEquals(30 * 1024 * 1024, Config.AUDIT_FILE_MAX_SIZE("30mb").getSize());
-        assertEquals(10 * 1024 * 1024, Config.AUDIT_FILE_MAX_SIZE("10MB").getSize());
+        assertEquals("30mb", Config.AUDIT_FILE_MAX_SIZE("30mb"));
+        assertEquals("10MB", Config.AUDIT_FILE_MAX_SIZE("10MB"));
     }
 
-    /** 非正数及格式错误的配置不影响日志写入。 */
+    /** 空值、非正数及格式错误的配置均回退到默认值。 */
     @Test
     public void ignoresInvalidLimits() {
-        for (String invalid : new String[]{"0", "-1", "invalid", " "}) {
+        for (String invalid : new String[]{"", " ", "0", "0MB", "-1", "invalid"}) {
             properties.setProperty("audit.file.max.count", invalid);
             properties.setProperty("audit.file.max.size", invalid);
             Config.loadAuditFileConfig(properties);
             assertEquals(100, Config.AUDIT_FILE_MAX_COUNT());
-            assertEquals(30 * 1024 * 1024, Config.AUDIT_FILE_MAX_SIZE("30mb").getSize());
+            assertEquals("30mb", Config.AUDIT_FILE_MAX_SIZE("30mb"));
         }
     }
 }

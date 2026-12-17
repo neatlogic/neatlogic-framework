@@ -374,9 +374,9 @@ public class Config {
 
     /** 独立校验审计日志配置，避免错误的文件大小中断其他配置项的加载。 */
     static void loadAuditFileConfig(Properties prop) {
-        int count = NumberUtils.toInt(StringUtils.trim(prop.getProperty("audit.file.max.count")), 0);
+        int count = NumberUtils.toInt(StringUtils.trim(prop.getProperty("audit.file.max.count")), 100);
         AUDIT_FILE_MAX_COUNT = count > 0 ? count : 100;
-        // 审计日志单个文件的最大大小，默认30mb，配置无效时使用默认值。
+        // 审计日志单个文件的最大大小，默认30mb，配置无效时使用默认值，可用单位kb|mb|gb。
         String size = StringUtils.trimToNull(prop.getProperty("audit.file.max.size", "30mb"));
         if (size != null) {
             try {
@@ -384,7 +384,7 @@ public class Config {
                     size = null;
                 }
             } catch (IllegalArgumentException e) {
-                logger.warn("audit.file.max.size 格式无效，使用默认文件大小30mb");
+                logger.warn("audit.file.max.size 格式无效，使用默认文件大小30mb，可用单位kb|mb|gb");
                 size = null;
             }
         }
@@ -732,6 +732,7 @@ public class Config {
     public static void loadLocalOrNacosProperties(Properties prop) {
         try {
             loadReportQueryBlacklist(prop);
+            loadAuditFileConfig(prop);// 加载审计日志文件数量和单文件大小
             REQUEST_BODY_MEMORY_THRESHOLD = Integer.parseInt(prop.getProperty("request.body.memory.threshold", "65536"));
             REQUEST_BODY_MAX_BYTES = Long.parseLong(prop.getProperty("request.body.max.bytes", "10485760"));
             REQUEST_MULTIPART_MAX_BYTES = Long.parseLong(prop.getProperty("request.multipart.max.bytes", "1073741824"));
@@ -741,7 +742,6 @@ public class Config {
             SCHEDULE_SERVER_ID_CHECK_ENABLE = Integer.parseInt(prop.getProperty("schedule.serverid.check.enable", "1"));
             DATA_HOME = prop.getProperty("data.home", "/app/data");
             AUDIT_HOME = prop.getProperty("audit.home", "/app/logs/audit");
-            loadAuditFileConfig(prop);// 加载审计日志文件数量和单文件大小
             SERVER_HEARTBEAT_RATE = Integer.parseInt(prop.getProperty("heartbeat.rate", "60"));
             SERVER_HEARTBEAT_THRESHOLD = Integer.parseInt(prop.getProperty("heartbeat.threshold", "3"));
             MQ_SUBSCRIBE_RECONNECT_PERIOD = Integer.parseInt(prop.getProperty("mq.subscribe.reconnect.period", "60"));

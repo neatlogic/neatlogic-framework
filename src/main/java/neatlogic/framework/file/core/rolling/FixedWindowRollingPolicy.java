@@ -26,7 +26,7 @@ public class FixedWindowRollingPolicy extends RollingPolicyBase {
     int maxIndex;
     int minIndex;
 
-    private static int MAX_WINDOW_SIZE = 100;
+    private static int MAX_WINDOW_SIZE = 10000;
 
     public FixedWindowRollingPolicy() {
         minIndex = 1;

@@ -78,13 +78,7 @@ public class AppenderManager {
             RollingFileAppender<IEvent> rollingFileAppender = new RollingFileAppender<>();
             rollingFileAppender.setName(auditType);
             rollingFileAppender.setFile(path);
-            FixedWindowRollingPolicy fixedWindowRollingPolicy = new FixedWindowRollingPolicy() {
-                // 按配置的编号范围设置窗口，避免启动时被默认窗口大小截断。
-                @Override
-                protected int getMaxWindowSize() {
-                    return getMaxIndex() - getMinIndex();
-                }
-            };
+            FixedWindowRollingPolicy fixedWindowRollingPolicy = new FixedWindowRollingPolicy();
             fixedWindowRollingPolicy.setMinIndex(1);
             fixedWindowRollingPolicy.setMaxIndex(Config.AUDIT_FILE_MAX_COUNT());// 按配置数量循环写入
             fixedWindowRollingPolicy.setParent(rollingFileAppender);

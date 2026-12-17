@@ -47,7 +47,7 @@ public class AppenderManager {
             synchronized (AppenderManager.class) {
                 appender = appenderCache.get(id);
                 if (appender == null) {
-                    // 从系统配置中获取审计日志文件大小。
+                    // 新建 Appender 时使用最新的审计日志文件数量和大小。
                     appender = new AppenderManager.Builder(auditType.getType(), auditType.getFileName())
                             .withMaxFileSize(Config.AUDIT_FILE_MAX_SIZE())
                             .build();
@@ -80,7 +80,7 @@ public class AppenderManager {
             rollingFileAppender.setFile(path);
             FixedWindowRollingPolicy fixedWindowRollingPolicy = new FixedWindowRollingPolicy();
             fixedWindowRollingPolicy.setMinIndex(1);
-            fixedWindowRollingPolicy.setMaxIndex(Config.AUDIT_FILE_MAX_COUNT());// 按配置数量循环写入
+            fixedWindowRollingPolicy.setMaxIndex(Config.AUDIT_FILE_MAX_COUNT());// 按创建时读取的数量循环写入
             fixedWindowRollingPolicy.setParent(rollingFileAppender);
             rollingFileAppender.setRollingPolicy(fixedWindowRollingPolicy);
 

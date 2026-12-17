@@ -39,6 +39,13 @@ public class FixedWindowRollingPolicy extends RollingPolicyBase {
             throw new IllegalStateException("必须设置“文件”选项。");
         }
 
+        // 启动和动态更新时使用相同的窗口范围。
+        validateMaxIndex();
+        super.start();
+    }
+
+    /** 将最大文件编号限制在当前滚动窗口内。 */
+    private void validateMaxIndex() {
         if (maxIndex < minIndex) {
             maxIndex = minIndex;
         }
@@ -47,7 +54,6 @@ public class FixedWindowRollingPolicy extends RollingPolicyBase {
         if ((maxIndex - minIndex) > maxWindowSize) {
             maxIndex = minIndex + maxWindowSize;
         }
-        super.start();
     }
 
     /**
@@ -89,6 +95,10 @@ public class FixedWindowRollingPolicy extends RollingPolicyBase {
 
     public void setMaxIndex(int maxIndex) {
         this.maxIndex = maxIndex;
+        // 启动前允许继续设置最小编号，运行中则立即校验新上限。
+        if (isStarted()) {
+            validateMaxIndex();
+        }
     }
 
     public void setMinIndex(int minIndex) {

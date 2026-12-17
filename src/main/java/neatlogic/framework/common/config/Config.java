@@ -375,7 +375,7 @@ public class Config {
     /** 独立校验审计日志配置，避免错误的文件大小中断其他配置项的加载。 */
     static void loadAuditFileConfig(Properties prop) {
         int count = NumberUtils.toInt(StringUtils.trim(prop.getProperty("audit.file.max.count")), 100);
-        AUDIT_FILE_MAX_COUNT = count > 0 ? count : 100;
+        count = count > 0 ? count : 100;// 先校验数量，待大小校验完成后一起更新。
         // 审计日志单个文件的最大大小，默认30mb，配置无效时使用默认值，可用单位kb|mb|gb。
         String size = StringUtils.trimToNull(prop.getProperty("audit.file.max.size", "30mb"));
         if (size != null) {
@@ -388,6 +388,7 @@ public class Config {
                 size = null;
             }
         }
+        AUDIT_FILE_MAX_COUNT = count;
         AUDIT_FILE_MAX_SIZE = StringUtils.defaultIfBlank(size, "30mb");
     }
 

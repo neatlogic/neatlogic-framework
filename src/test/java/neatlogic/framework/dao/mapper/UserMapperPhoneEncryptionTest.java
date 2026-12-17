@@ -18,15 +18,17 @@ import java.util.HashMap;
 import java.util.Map;
 import static org.junit.Assert.*;
 
-/** 使用生产 XML 和真实 MyBatis 参数处理器验证入库原值，防止 getter 解密后落库。 */
+/** 使用生产 XML 和真实 MyBatis 参数处理器验证电话号码加密入库。 */
 public class UserMapperPhoneEncryptionTest {
-    /** 明文调用者保持原值，保存接口产生的密文应原样绑定到 JDBC。 */
+    /** 直接传入明文的调用者也应绑定密文，已有密文和空白值保持原样。 */
     @Test
     public void bindPhoneCipherForInsertAndUpdate() throws Exception {
         try (InputStream input = UserMapper.class.getResourceAsStream("UserMapper.xml")) {
             XPathParser parser = new XPathParser(input, true, null, new XMLMapperEntityResolver());
+            String plain = "13800138000";
+            String cipher = RC4Util.encrypt(plain);
             for (String id : new String[]{"insertUser", "updateUser"}) {
-                for (String value : new String[]{"13800138000", RC4Util.encrypt("13800138000"), null, "", "  "}) {
+                for (String value : new String[]{plain, cipher, "RC4:" + cipher.substring(5), "{ENCRYPTED}" + cipher.substring(5), null, "", "  "}) {
                     Configuration config = new Configuration();
                     UserVo user = new UserVo("uuid");
                     user.setId(1L);
@@ -35,7 +37,7 @@ public class UserMapperPhoneEncryptionTest {
                     org.apache.ibatis.mapping.SqlSource source = new XMLLanguageDriver().createSqlSource(config, parser.evalNode("/mapper/*[@id='" + id + "']"), UserVo.class);
                     BoundSql bound = source.getBoundSql(user);
                     Map<Integer, Object> parameters = new HashMap<>();
-                    PreparedStatement statement = (PreparedStatement) Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{PreparedStatement.class}, (proxy, method, args) -> {
+                    PreparedStatement statement = (PreparedStatement) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{PreparedStatement.class}, (proxy, method, args) -> {
                         if (method.getName().startsWith("set")) parameters.put((Integer) args[0], method.getName().equals("setNull") ? null : args[1]);
                         return null;
                     });
@@ -47,7 +49,7 @@ public class UserMapperPhoneEncryptionTest {
                     }
                     assertTrue(index > 0);
                     assertTrue(parameters.containsKey(index));
-                    assertEquals(value, parameters.get(index));
+                    assertEquals(plain.equals(value) ? cipher : value, parameters.get(index));
                 }
             }
         }

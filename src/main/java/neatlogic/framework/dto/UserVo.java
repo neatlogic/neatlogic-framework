@@ -336,9 +336,14 @@ public class UserVo extends BaseEditorVo implements Serializable {
         return phone;
     }
 
-    /** 供持久化读取电话号码原值，加密由保存接口负责，避免影响其他写入入口。 */
+    /**
+     * 获取用于数据库存储的电话号码密文，避免重复加密。
+     */
     @JSONField(serialize = false, deserialize = false)
     public String getPhoneCipher() {
+        if (StringUtils.isNotBlank(phone) && !RC4Util.isEncrypt(phone)) {
+            return RC4Util.encrypt(phone);
+        }
         return phone;
     }
 

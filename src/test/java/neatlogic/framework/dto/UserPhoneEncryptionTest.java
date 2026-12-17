@@ -6,6 +6,8 @@ import com.alibaba.fastjson.serializer.SimplePropertyPreFilter;
 import neatlogic.framework.common.util.RC4Util;
 import org.junit.Test;
 
+import java.lang.reflect.Field;
+
 import static org.junit.Assert.*;
 
 /** 验证电话号码明文读取、密文取值及 JSON 契约，不依赖应用或数据库。 */
@@ -34,11 +36,26 @@ public class UserPhoneEncryptionTest {
         assertEquals(cipher, user.getPhoneCipher());
     }
 
-    /** 历史明文和空值原样返回，公共 DTO 不自行扩大加密写入范围。 */
+    /** 多次取入库密文时，保留 DTO 内的原始明文，读取接口仍能正常返回号码。 */
     @Test
-    public void shouldPreservePlainAndBlankValues() {
+    public void shouldEncryptPlainPhoneWithoutChangingField() throws Exception {
         UserVo user = new UserVo();
-        for (String value : new String[]{PHONE, null, "", " \t "}) {
+        user.setPhone(PHONE);
+        String cipher = RC4Util.encrypt(PHONE);
+        assertEquals(cipher, user.getPhoneCipher());
+        assertEquals(PHONE, user.getPhone());
+        assertEquals(cipher, user.getPhoneCipher());
+        // getPhone() 会透明解密，直接检查字段才能发现取密文时意外回写的问题。
+        Field phone = UserVo.class.getDeclaredField("phone");
+        phone.setAccessible(true);
+        assertEquals(PHONE, phone.get(user));
+    }
+
+    /** 空值与空白号码在读取和入库时均保持原样。 */
+    @Test
+    public void shouldPreserveBlankValues() {
+        UserVo user = new UserVo();
+        for (String value : new String[]{null, "", " \t "}) {
             user.setPhone(value);
             assertEquals(value, user.getPhone());
             assertEquals(value, user.getPhoneCipher());
@@ -64,6 +81,7 @@ public class UserPhoneEncryptionTest {
         input.put("phoneCipher", "ignored");
         UserVo parsed = JSON.parseObject(input.toJSONString(), UserVo.class);
         assertEquals(PHONE, parsed.getPhone());
-        assertEquals(PHONE, parsed.getPhoneCipher());
+        // 入库值应由请求中的 phone 生成，忽略外部传入的 phoneCipher。
+        assertEquals(cipher, parsed.getPhoneCipher());
     }
 }

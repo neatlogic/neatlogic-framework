@@ -12,7 +12,6 @@
 
 package neatlogic.framework.file.core.appender;
 
-import ch.qos.logback.core.util.FileSize;
 import neatlogic.framework.asynchronization.taskmanager.AsyncTaskManager;
 import neatlogic.framework.asynchronization.threadlocal.TenantContext;
 import neatlogic.framework.common.config.Config;
@@ -77,14 +76,21 @@ public class AppenderManager {
             RollingFileAppender<IEvent> rollingFileAppender = new RollingFileAppender<>();
             rollingFileAppender.setName(auditType);
             rollingFileAppender.setFile(path);
-            FixedWindowRollingPolicy fixedWindowRollingPolicy = new FixedWindowRollingPolicy();
+            FixedWindowRollingPolicy fixedWindowRollingPolicy = new FixedWindowRollingPolicy() {
+                // 按配置的编号范围设置窗口，避免启动时被默认窗口大小截断。
+                @Override
+                protected int getMaxWindowSize() {
+                    return getMaxIndex() - getMinIndex();
+                }
+            };
             fixedWindowRollingPolicy.setMinIndex(1);
-            fixedWindowRollingPolicy.setMaxIndex(100);
+            fixedWindowRollingPolicy.setMaxIndex(Config.AUDIT_FILE_MAX_COUNT());// 按配置数量循环写入
             fixedWindowRollingPolicy.setParent(rollingFileAppender);
             rollingFileAppender.setRollingPolicy(fixedWindowRollingPolicy);
 
             SizeBasedTriggeringPolicy sizeBasedTriggeringPolicy = new SizeBasedTriggeringPolicy();
-            sizeBasedTriggeringPolicy.setMaxFileSize(FileSize.valueOf(maxFileSize));
+            // 未配置统一的滚动阈值时，保留当前审计类型的文件大小。
+            sizeBasedTriggeringPolicy.setMaxFileSize(Config.AUDIT_FILE_MAX_SIZE(maxFileSize));
             rollingFileAppender.setTriggeringPolicy(sizeBasedTriggeringPolicy);
 
             PatternLayoutEncoder encoder = new PatternLayoutEncoder();

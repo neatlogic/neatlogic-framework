@@ -1453,7 +1453,8 @@
                 #{userId},
                 #{userName},
                 #{email},
-                #{phone},
+                <!-- 直接写入保存接口生成的密文，避免调用明文读取属性。 -->
+                #{phoneCipher},
                 #{pinyin},
                 #{isActive},
                 #{userInfo},
@@ -1619,7 +1620,8 @@
         SET
         `user_name` = #{userName},
         `email` = #{email},
-        `phone` = #{phone},
+        <!-- 保留电话号码原值入库，不在公共 Mapper 中扩大加密入口范围。 -->
+        `phone` = #{phoneCipher},
         <if test="isActive != null">
             `is_active` = #{isActive},
         </if>

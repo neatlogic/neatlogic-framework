@@ -31,8 +31,8 @@
     },
     {
       "name": "phone",
-      "type": "char(11)",
-      "description": "Phone."
+      "type": "varchar(100)",
+      "description": "Phone. The user/save API stores RC4 ciphertext; UserVo returns plaintext when reading."
     },
     {
       "name": "pinyin",

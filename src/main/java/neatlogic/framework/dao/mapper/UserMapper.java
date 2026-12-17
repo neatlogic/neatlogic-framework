@@ -32,6 +32,9 @@ public interface UserMapper {
 
     int checkUserIsInTeam(@Param("userUuid") String userUuid, @Param("teamUuid") String teamUuid);
 
+    /** 按 UUID 游标分页查询未加密的用户电话号码，包含停用及软删除用户。 */
+    List<UserVo> getUnencryptedUserPhoneList(@Param("lastUuid") String lastUuid, @Param("pageSize") Integer pageSize);
+
     UserVo getUserBaseInfoByUuid(String userUuid);
 
     /**
@@ -241,6 +244,9 @@ public interface UserMapper {
     int updateAllUserPasswordExcludeAdmin(String password);
 
     int updateUser(UserVo userVo);
+
+    /** 仅在原号码未变化时写入密文，避免覆盖并发修改。 */
+    int updateUserPhoneCipher(UserVo userVo);
 
     int updateUserActive(UserVo userVo);
 

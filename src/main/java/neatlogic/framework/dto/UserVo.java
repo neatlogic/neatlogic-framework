@@ -18,6 +18,7 @@ import neatlogic.framework.common.config.Config;
 import neatlogic.framework.common.constvalue.ApiParamType;
 import neatlogic.framework.common.constvalue.GroupSearch;
 import neatlogic.framework.common.dto.BaseEditorVo;
+import neatlogic.framework.common.util.RC4Util;
 import neatlogic.framework.restful.annotation.EntityField;
 import neatlogic.framework.util.SnowflakeUtil;
 import net.sourceforge.pinyin4j.PinyinHelper;
@@ -327,7 +328,22 @@ public class UserVo extends BaseEditorVo implements Serializable {
         this.roleUuid = roleUuid;
     }
 
+    /** 读取时解密电话号码，同时兼容历史明文，不改变待入库的原值。 */
     public String getPhone() {
+        if (StringUtils.isNotBlank(phone)) {
+            return RC4Util.decrypt(phone);
+        }
+        return phone;
+    }
+
+    /**
+     * 获取用于数据库存储的电话号码密文，避免重复加密。
+     */
+    @JSONField(serialize = false, deserialize = false)
+    public String getPhoneCipher() {
+        if (StringUtils.isNotBlank(phone) && !RC4Util.isEncrypt(phone)) {
+            return RC4Util.encrypt(phone);
+        }
         return phone;
     }
 

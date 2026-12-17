@@ -31,8 +31,8 @@
     },
     {
       "name": "phone",
-      "type": "char(11)",
-      "description": "电话。"
+      "type": "varchar(100)",
+      "description": "电话，user/save 使用 RC4 加密存储，UserVo 读取时返回明文。"
     },
     {
       "name": "pinyin",

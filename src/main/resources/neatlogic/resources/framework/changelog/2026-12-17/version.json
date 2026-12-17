@@ -1,0 +1,26 @@
+{
+  "content": [
+    {
+      "type": "功能优化",
+      "detail": [
+        {
+          "msg": "用户电话号码字段扩容为 varchar(100)。insertUser、updateUser、batchInsertUser 和 insertUserForLdap 均通过 UserVo.getPhoneCipher() 对非空白明文号码进行 RC4 加密。批量导入和 LDAP 同步在新增及重复键更新时均保存密文。已有密文原样保存，读取时兼容历史明文，phoneCipher 不参与 JSON 序列化和反序列化。"
+        },
+        {
+          "msg": "支持按用户 UUID 分页查询并加密历史明文电话号码。user/phone/Encryption/batch 每 500 条独立提交，仅更新原号码未变化的记录，重复执行时跳过已加密号码。"
+        }
+      ]
+    },
+    {
+      "type": "升级须知",
+      "detail": [
+        {
+          "msg": "启用新版用户保存功能前，请执行框架 2026-12-17 的 neatlogic_tenant.sql 扩容。已有明文号码可正常读取，通过用户保存、批量导入或 LDAP 同步重新写入时加密。"
+        },
+        {
+          "msg": "其他独立写入入口仍可能写回明文。告警独立 DTO 可能取得密文，商业用户矩阵可能展示密文，原有明文手机号筛选不能正确匹配加密记录。"
+        }
+      ]
+    }
+  ]
+}

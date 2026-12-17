@@ -53,6 +53,21 @@
         AND `is_delete` = 0
     </select>
 
+    <select id="getUnencryptedUserPhoneList" resultType="neatlogic.framework.dto.UserVo" useCache="false">
+        SELECT `uuid`, `phone`
+        FROM `user`
+        WHERE `phone` IS NOT NULL
+          AND TRIM(`phone`) != ''
+          AND `phone` NOT LIKE '{RC4}%'
+          AND `phone` NOT LIKE 'RC4:%'
+          AND `phone` NOT LIKE '{ENCRYPTED}%'
+        <if test="lastUuid != null">
+            AND `uuid` &gt; #{lastUuid}
+        </if>
+        ORDER BY `uuid` ASC
+        LIMIT #{pageSize}
+    </select>
+
     <select id="getUserBaseInfoByUuid" parameterType="java.lang.String" resultType="neatlogic.framework.dto.UserVo"
             useCache="true">
         SELECT a.`id`,
@@ -1453,7 +1468,7 @@
                 #{userId},
                 #{userName},
                 #{email},
-                #{phone},
+                #{phoneCipher},
                 #{pinyin},
                 #{isActive},
                 #{userInfo},
@@ -1522,7 +1537,7 @@
             #{item.userId},
             #{item.userName},
             #{item.email},
-            #{item.phone},
+            #{item.phoneCipher},
             #{item.pinyin},
             #{item.isActive},
             #{item.userInfo}
@@ -1560,7 +1575,7 @@
             #{userId},
             #{userName},
             #{email},
-            #{phone},
+            #{phoneCipher},
             #{pinyin},
             #{isActive},
             0,
@@ -1575,7 +1590,7 @@
         `user_id` = #{userId},
         `user_name` = #{userName},
         `email` = #{email},
-        `phone` = #{phone},
+        `phone` = #{phoneCipher},
         `pinyin` = #{pinyin},
         `is_active` = #{isActive},
         `is_delete` = 0,
@@ -1614,12 +1629,19 @@
         user_uuid=values(user_uuid)
     </insert>
 
+    <update id="updateUserPhoneCipher" parameterType="neatlogic.framework.dto.UserVo">
+        UPDATE `user`
+        SET `phone` = #{phoneCipher}
+        WHERE `uuid` = #{uuid}
+          AND `phone` = #{phone}
+    </update>
+
     <update id="updateUser" parameterType="neatlogic.framework.dto.UserVo">
         UPDATE `user`
         SET
         `user_name` = #{userName},
         `email` = #{email},
-        `phone` = #{phone},
+        `phone` = #{phoneCipher},
         <if test="isActive != null">
             `is_active` = #{isActive},
         </if>

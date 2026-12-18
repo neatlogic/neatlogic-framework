@@ -21,8 +21,6 @@ public interface ServerMapper {
 
     List<Integer> getStartupServerIdListByGroup(String serverGroup);
 
-//    String getUserFunctionValue();
-
     //UPDATE
     int updateServerByServerId(ServerClusterVo server);
 

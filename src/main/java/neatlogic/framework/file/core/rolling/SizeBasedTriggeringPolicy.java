@@ -44,6 +44,11 @@ public class SizeBasedTriggeringPolicy<E> extends TriggeringPolicyBase<E> {
         return (activeFile.length() >= maxFileSize.getSize());
     }
 
+    /** 获取当前文件的滚动阈值，供轮转时比较新旧配置。 */
+    public FileSize getMaxFileSize() {
+        return maxFileSize;
+    }
+
     public void setMaxFileSize(FileSize aMaxFileSize) {
         this.maxFileSize = aMaxFileSize;
     }

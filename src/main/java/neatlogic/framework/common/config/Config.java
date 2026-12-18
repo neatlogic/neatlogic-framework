@@ -12,6 +12,7 @@
 
 package neatlogic.framework.common.config;
 
+import ch.qos.logback.core.util.FileSize;
 import com.alibaba.nacos.api.config.ConfigService;
 import com.alibaba.nacos.api.config.listener.Listener;
 import com.alibaba.nacos.api.exception.NacosException;
@@ -20,6 +21,7 @@ import neatlogic.framework.asynchronization.threadpool.CachedThreadPool;
 import neatlogic.framework.common.RootConfiguration;
 import neatlogic.framework.util.I18nUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.math.NumberUtils;
 import org.reflections.Reflections;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,6 +33,8 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.Executor;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @DependsOn({"i18nManager", "messageSourceAccessor"})
 @RootConfiguration
@@ -70,6 +74,8 @@ public class Config {
     private static Integer DATASOURCE_EXCEPTION_AUDIT; // 开启数据库连接获取异常日志
     private static String DATA_HOME;// 存储文件路径
     private static String AUDIT_HOME;// 审计日志存储文件路径
+    private static volatile int AUDIT_FILE_MAX_COUNT = 100;// 每个租户每种审计日志的滚动文件数量
+    private static volatile String AUDIT_FILE_MAX_SIZE;// 单个审计日志文件的滚动阈值，默认30mb，最大1gb
     private static int SERVER_HEARTBEAT_RATE;// 心跳频率
     private static int SERVER_HEARTBEAT_THRESHOLD;// 心跳失败上限次数
     private static int MQ_SUBSCRIBE_RECONNECT_PERIOD;//MQ连接重试间隔
@@ -356,6 +362,44 @@ public class Config {
             AUDIT_HOME += File.separator;
         }
         return AUDIT_HOME;
+    }
+
+    /** 审计日志从编号 1 开始循环写入。 */
+    public static int AUDIT_FILE_MAX_COUNT() {
+        return AUDIT_FILE_MAX_COUNT;
+    }
+
+    /** 获取单个审计日志文件的滚动阈值。 */
+    public static String AUDIT_FILE_MAX_SIZE() {
+        return AUDIT_FILE_MAX_SIZE;
+    }
+
+    /** 独立校验审计日志配置，避免错误的文件大小中断其他配置项的加载。 */
+    static void loadAuditFileConfig(Properties prop) {
+        int count = NumberUtils.toInt(StringUtils.trim(prop.getProperty("audit.file.max.count")), 100);
+        count = count > 0 ? count : 100;// 先校验数量，待大小校验完成后一起更新。
+        // 审计日志单文件滚动阈值默认30mb，最大1gb，可用单位kb|mb|gb。
+        String size = StringUtils.trimToNull(prop.getProperty("audit.file.max.size", "30mb"));
+        if (size != null) {
+            try {
+                long fileSize = FileSize.valueOf(size).getSize();
+                if (fileSize <= 0) {
+                    size = null;
+                } else if (fileSize > FileSize.valueOf("1gb").getSize()) {// 滚动阈值上限为1GB，降低审计日志读取位置超出Integer范围的风险
+                    // 仅限制生效值，保留本地或 Nacos 中的原始配置。
+                    logger.warn("audit.file.max.size 配置值 [{}] 超过最大限制1gb，使用1gb", size);
+                    size = "1gb";
+                }
+            } catch (IllegalArgumentException e) {
+                logger.warn("audit.file.max.size 格式无效，使用默认文件大小30mb，可用单位kb|mb|gb");
+                size = null;
+            }
+        }
+        // 成对更新审计日志文件数量和大小，避免轮转时读取到不同批次的配置。
+        synchronized (Config.class) {
+            AUDIT_FILE_MAX_COUNT = count;
+            AUDIT_FILE_MAX_SIZE = StringUtils.defaultIfBlank(size, "30mb");
+        }
     }
 
     public static int SERVER_HEARTBEAT_RATE() {
@@ -699,6 +743,7 @@ public class Config {
     public static void loadLocalOrNacosProperties(Properties prop) {
         try {
             loadReportQueryBlacklist(prop);
+            loadAuditFileConfig(prop);// 加载审计日志文件数量和单文件大小
             REQUEST_BODY_MEMORY_THRESHOLD = Integer.parseInt(prop.getProperty("request.body.memory.threshold", "65536"));
             REQUEST_BODY_MAX_BYTES = Long.parseLong(prop.getProperty("request.body.max.bytes", "10485760"));
             REQUEST_MULTIPART_MAX_BYTES = Long.parseLong(prop.getProperty("request.multipart.max.bytes", "1073741824"));
@@ -720,11 +765,11 @@ public class Config {
             DB_TRANSACTION_TIMEOUT = Integer.parseInt(prop.getProperty("db.transaction.timeout", "180"));
             DATASOURCE_CONNECT_TIMEOUT = Integer.parseInt(prop.getProperty("datasource.connect.timeout", "5000"));
             DATASOURCE_MAXIMUM_POOL_SIZE = Integer.parseInt(prop.getProperty("datasource.maximum.pool.size", "250"));
-            DATASOURCE_KEEPALIVE_TIME = Long.parseLong(prop.getProperty("datasource.keepalive.time", "180000"));
-            DATASOURCE_MAX_LIFETIME = Integer.parseInt(prop.getProperty("datasource.max.lifetime", "1800000"));
+            DATASOURCE_KEEPALIVE_TIME = Long.parseLong(prop.getProperty("datasource.keepalive.time", "180000"));// 3分钟
+            DATASOURCE_MAX_LIFETIME = Integer.parseInt(prop.getProperty("datasource.max.lifetime", "1800000"));// 30分钟
             DATASOURCE_MINIMUM_IDLE = Integer.parseInt(prop.getProperty("datasource.minimum.idle", "20"));
             DATASOURCE_VALIDATION_TIMEOUT = Integer.parseInt(prop.getProperty("datasource.validation.timeout", "5000"));
-            DATASOURCE_IDLE_TIMEOUT = Integer.parseInt(prop.getProperty("datasource.idle.timeout", "600000"));
+            DATASOURCE_IDLE_TIMEOUT = Integer.parseInt(prop.getProperty("datasource.idle.timeout", "600000"));// 10分钟
             DATASOURCE_EXCEPTION_AUDIT = Integer.parseInt(prop.getProperty("datasource.exception.audit", "1"));
             DB_URL = prop.getProperty("db.url");
             DB_HOST = prop.getProperty("db.host", "localhost");

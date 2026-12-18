@@ -13,8 +13,11 @@
 package neatlogic.framework.file.core.appender;
 
 import ch.qos.logback.core.rolling.RolloverFailure;
+import ch.qos.logback.core.util.FileSize;
+import neatlogic.framework.common.config.Config;
 import neatlogic.framework.file.core.IEvent;
 import neatlogic.framework.file.core.rolling.RollingPolicy;
+import neatlogic.framework.file.core.rolling.SizeBasedTriggeringPolicy;
 import neatlogic.framework.file.core.rolling.TriggeringPolicy;
 import neatlogic.framework.file.core.util.FileUtil;
 import org.slf4j.Logger;
@@ -137,6 +140,27 @@ public class RollingFileAppender<E> extends FileAppender<E> {
         return rollingPolicy.getActiveFileName();
     }
 
+    /** 仅在轮转时读取同一批配置，当前文件仍按原阈值触发轮转。 */
+    private void refreshAuditFileConfig() {
+        int maxFileCount;
+        String maxFileSize;
+        synchronized (Config.class) {
+            maxFileCount = Config.AUDIT_FILE_MAX_COUNT();
+            maxFileSize = Config.AUDIT_FILE_MAX_SIZE();
+        }
+        // 先更新编号上限，使本次轮转按最新数量选择目标文件。
+        if (rollingPolicy.getMaxIndex() != maxFileCount) {
+            rollingPolicy.setMaxIndex(maxFileCount);
+        }
+        // 按字节数比较，下一个文件使用新的大小阈值。
+        if (triggeringPolicy instanceof SizeBasedTriggeringPolicy<?> sizePolicy) {
+            FileSize fileSize = FileSize.valueOf(maxFileSize);
+            if (sizePolicy.getMaxFileSize().getSize() != fileSize.getSize()) {
+                sizePolicy.setMaxFileSize(fileSize);
+            }
+        }
+    }
+
     /**
      * Implemented by delegating most of the rollover work to a rolling policy.
      * 通过将大部分滚动工作委派给滚动策略来实现。
@@ -144,6 +168,8 @@ public class RollingFileAppender<E> extends FileAppender<E> {
     public void rollover() {
         lock.lock();
         try {
+            // 在关闭当前输出流和计算下一个文件编号前应用最新配置。
+            refreshAuditFileConfig();
             // 注意：此方法需要同步，因为它需要在关闭后重新打开目标文件时进行独占访问。
             // 请确保关闭此处的活动日志文件！在窗口下重命名不适用于打开的文件。
             this.closeOutputStream();
@@ -216,6 +242,7 @@ public class RollingFileAppender<E> extends FileAppender<E> {
         // 滚动检查必须在实际写入之前进行。这是时间驱动触发器的唯一正确行为。
         // 我们需要在triggeringPolicy上同步，以便一次只发生一次滚动
         synchronized (triggeringPolicy) {
+            // 按当前文件的大小阈值判断是否需要轮转。
             //SizeBasedTriggeringPolicy
             if (triggeringPolicy.isTriggeringEvent(currentlyActiveFile, e)) {
                 rollover();

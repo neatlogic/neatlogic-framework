@@ -20,6 +20,7 @@ package neatlogic.framework.restful.mcp;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import java.util.List;
+import java.util.Set;
 import neatlogic.framework.crossover.ICrossoverService;
 
 /** MCP 工具公共契约，身份来自当前线程上下文，调用方不能传入替代身份。 */
@@ -32,6 +33,14 @@ public interface IMcpToolCrossoverService extends ICrossoverService {
 
     /** 按当前线程语言返回全部已注册对象接口的静态资料，不读取租户配置或执行示例。 */
     JSONArray listRegisteredToolSearchMetadata();
+
+    /**
+     * 按当前语言读取注册资料，将解析失败的模块和接口路径追加到调用方提供的集合。
+     * 旧实现沿用无参查询，未提供跳过明细时不推断失败条目。
+     */
+    default JSONArray listRegisteredToolSearchMetadata(Set<String> skippedApis) {
+        return listRegisteredToolSearchMetadata();
+    }
 
     /** 仅返回当前租户、模块、scope 和启停规则允许的工具名，不生成帮助定义。 */
     List<String> listAvailableToolNames(String scope) throws CloneNotSupportedException;

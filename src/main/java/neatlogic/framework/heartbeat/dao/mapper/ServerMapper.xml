@@ -63,10 +63,6 @@
         </choose>
     </select>
 
-    <select id="getUserFunctionValue" resultType="java.lang.String">
-        SELECT USER()
-    </select>
-
     <update id="updateServerByServerId" parameterType="neatlogic.framework.heartbeat.dto.ServerClusterVo">
         UPDATE `server_status`
         SET `status` = #{status}

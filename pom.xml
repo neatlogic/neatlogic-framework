@@ -40,7 +40,8 @@
 						<configuration>
 							<mainClass>neatlogic.framework.i18n.ModuleI18nBuildValidator</mainClass>
 							<arguments>
-								<argument>${project.basedir}/..</argument>
+								<!-- 使用本次请求的入口 POM，避免 -pl 筛选后丢失聚合模块清单。 -->
+								<argument>${session.request.pom.absolutePath}</argument>
 							</arguments>
 						</configuration>
 					</execution>

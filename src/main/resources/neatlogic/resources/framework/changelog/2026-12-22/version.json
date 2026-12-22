@@ -1,0 +1,12 @@
+{
+  "content": [
+    {
+      "type": "功能优化",
+      "detail": [
+        {
+          "msg": "构建时按 Webroot 或 Spring Boot 入口 POM 的默认模块及所有 Profile 声明校验本地语言资源，避免未声明的源码副本触发重复 key 报错。独立构建 Framework 时仅校验自身。"
+        }
+      ]
+    }
+  ]
+}

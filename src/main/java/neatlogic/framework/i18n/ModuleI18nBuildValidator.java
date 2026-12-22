@@ -3,7 +3,17 @@ package neatlogic.framework.i18n;
 import neatlogic.framework.exception.module.ModuleInitRuntimeException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.w3c.dom.Document;
+import org.w3c.dom.NodeList;
+import org.xml.sax.SAXException;
 
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.xpath.XPath;
+import javax.xml.xpath.XPathConstants;
+import javax.xml.xpath.XPathExpressionException;
+import javax.xml.xpath.XPathFactory;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -14,170 +24,152 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.LinkedHashSet;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * 在构建阶段使用运行时加载器校验工作区内的模块语言资源。
+ * 在构建阶段使用运行时加载器校验入口 POM 声明的模块语言资源。
  */
 public final class ModuleI18nBuildValidator {
     private static final Logger logger = LoggerFactory.getLogger(ModuleI18nBuildValidator.class);
     private static final Set<String> IGNORED_DIRECTORIES = Set.of(
             ".git", ".idea", "node_modules", "target", "dist", "build", "__pycache__");
-    private static final Pattern MODULE_PATTERN = Pattern.compile("<module>\\s*([^<]+?)\\s*</module>");
 
     /** 工具类不允许实例化。 */
     private ModuleI18nBuildValidator() {
     }
 
     /**
-     * 收集工作区语言资源根目录，并交给运行时目录加载器执行权威校验。
+     * 读取 Maven 启动时使用的 POM，并输出本次实际校验的资源统计。
      *
-     * @param args 第一个参数为工作区目录
+     * @param args 唯一参数为入口 POM 文件路径
      */
     public static void main(String[] args) throws Exception {
         try {
-            if (args.length != 1) {
-                throw new ModuleInitRuntimeException("构建期语言资源校验需要一个工作区目录参数");
+            if (args.length != 1 || args[0] == null || args[0].isBlank()) {
+                throw new ModuleInitRuntimeException("构建期语言资源校验需要一个入口 POM 文件路径");
             }
-            ValidationSummary summary = validateWorkspace(Path.of(args[0]));
-            System.out.printf("模块语言资源 Java 校验通过，moduleCount: %d, languageFileCount: %d, keyCount: %d%n",
-                    summary.moduleCount(), summary.languageFileCount(), summary.keyCount());
+            ValidationSummary summary = validatePom(Path.of(args[0]));
+            System.out.printf("模块语言资源 Java 校验通过，moduleCount: %d, languageFileCount: %d, keyCount: %d, pom: %s%n",
+                    summary.moduleCount(), summary.languageFileCount(), summary.keyCount(), args[0]);
         } catch (Exception ex) {
+            logger.error("构建期语言资源校验失败", ex);
             // Maven 日志配置可能隐藏 logger 输出，标准输出中保留完整校验异常链便于定位。
             ex.printStackTrace(System.out);
             throw ex;
         }
     }
 
-    /** 校验工作区资源布局，并使用运行时加载器检查语言资源内容。 */
-    static ValidationSummary validateWorkspace(Path workspacePath) throws Exception {
-        Path workspace = workspacePath.toAbsolutePath().normalize();
-        if (!Files.isDirectory(workspace)) {
-            throw new ModuleInitRuntimeException("构建期语言资源校验目录不存在，workspace: " + workspace);
-        }
-        WorkspaceResources resources = collectWorkspaceResources(workspace);
-        if (resources.resourceRoots().isEmpty()) {
-            throw new ModuleInitRuntimeException("工作区未找到模块语言资源，workspace: " + workspace);
-        }
-        validateModuleCoverage(workspace, resources.moduleDirectories());
-        try (URLClassLoader classLoader = new URLClassLoader(resources.resourceRoots().toArray(URL[]::new), null)) {
-            ModuleI18nCatalog catalog = new ModuleI18nCatalog(classLoader);
-            int keyCount = catalog.getOwnerLanguageMessageMap().values().stream()
-                    .mapToInt(languageMap -> languageMap.get("zh").size())
-                    .sum();
-            return new ValidationSummary(catalog.getOwnerLanguageMessageMap().size(),
-                    resources.languageFileCount(), keyCount);
-        }
-    }
-
-    /** 收集规范语言文件，并校验资源 owner 与模块目录一致。 */
-    private static WorkspaceResources collectWorkspaceResources(Path workspace) throws IOException {
+    /** 资源收集和缺失检查共用同一份声明清单，所有模块交给同一个加载器查重。 */
+    static ValidationSummary validatePom(Path pomPath) throws IOException {
+        Path pom = pomPath.toAbsolutePath().normalize();
+        Set<Path> moduleDirectories = readModuleDirectories(pom);
         Set<URL> resourceRoots = new LinkedHashSet<>();
-        Set<Path> moduleDirectories = new LinkedHashSet<>();
-        int[] languageFileCount = {0};
-        Files.walkFileTree(workspace, new SimpleFileVisitor<>() {
-            @Override
-            public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) {
-                if (!directory.equals(workspace)
-                        && IGNORED_DIRECTORIES.contains(directory.getFileName().toString())) {
-                    return FileVisitResult.SKIP_SUBTREE;
-                }
-                return FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {
-                String filename = file.getFileName().toString();
-                if (!"language_zh.json".equals(filename) && !"language_en.json".equals(filename)) {
-                    return FileVisitResult.CONTINUE;
-                }
-                Path resourceRoot = findMainResourceRoot(file);
-                if (resourceRoot == null) {
-                    return FileVisitResult.CONTINUE;
-                }
-                Path moduleDirectory = resourceRoot.getParent().getParent().getParent();
-                if (!isModuleLanguageResource(file)) {
-                    throw new ModuleInitRuntimeException("模块语言资源路径不符合规范，resource: " + file);
-                }
-                String owner = file.getParent().getParent().getFileName().toString();
-                String expectedOwner = moduleDirectory.getFileName().toString().replaceFirst("^neatlogic-", "");
-                if (!owner.equals(expectedOwner)) {
-                    throw new ModuleInitRuntimeException("语言资源 owner 与 artifact 目录不一致，resource: " + file
-                            + ", expected: " + expectedOwner + ", actual: " + owner);
-                }
-                resourceRoots.add(resourceRoot.toUri().toURL());
-                moduleDirectories.add(moduleDirectory.toAbsolutePath().normalize());
-                languageFileCount[0]++;
-                return FileVisitResult.CONTINUE;
-            }
-        });
-        return new WorkspaceResources(resourceRoots, moduleDirectories, languageFileCount[0]);
-    }
-
-    /** 返回文件所属的 src/main/resources；其他位置的同名文件不属于模块语言资源。 */
-    private static Path findMainResourceRoot(Path file) {
-        Path current = file.getParent();
-        while (current != null) {
-            if (current.getFileName() != null
-                    && "resources".equals(current.getFileName().toString())
-                    && current.getParent() != null
-                    && "main".equals(current.getParent().getFileName().toString())
-                    && current.getParent().getParent() != null
-                    && "src".equals(current.getParent().getParent().getFileName().toString())) {
-                return current;
-            }
-            current = current.getParent();
-        }
-        return null;
-    }
-
-    /** 检查文件是否位于 neatlogic/resources/{owner}/i18n 规范路径。 */
-    private static boolean isModuleLanguageResource(Path file) {
-        Path i18nDirectory = file.getParent();
-        Path ownerDirectory = i18nDirectory == null ? null : i18nDirectory.getParent();
-        Path resourcesDirectory = ownerDirectory == null ? null : ownerDirectory.getParent();
-        Path neatlogicDirectory = resourcesDirectory == null ? null : resourcesDirectory.getParent();
-        Path resourceRoot = neatlogicDirectory == null ? null : neatlogicDirectory.getParent();
-        return i18nDirectory != null && "i18n".equals(i18nDirectory.getFileName().toString())
-                && resourcesDirectory != null && "resources".equals(resourcesDirectory.getFileName().toString())
-                && neatlogicDirectory != null && "neatlogic".equals(neatlogicDirectory.getFileName().toString())
-                && resourceRoot != null && "resources".equals(resourceRoot.getFileName().toString())
-                && resourceRoot.getParent() != null && "main".equals(resourceRoot.getParent().getFileName().toString())
-                && resourceRoot.getParent().getParent() != null
-                && "src".equals(resourceRoot.getParent().getParent().getFileName().toString());
-    }
-
-    /** 检查 Reactor 中带 servlet 描述的模块是否完全遗漏语言资源。 */
-    private static void validateModuleCoverage(Path workspace, Set<Path> bundledModuleDirectories) throws IOException {
         Set<Path> missingModuleDirectories = new LinkedHashSet<>();
-        for (Path moduleDirectory : findReactorModuleDirectories(workspace)) {
-            if (!bundledModuleDirectories.contains(moduleDirectory) && containsModuleDescriptor(moduleDirectory)) {
+        int languageFileCount = 0;
+        for (Path moduleDirectory : moduleDirectories) {
+            Path resourceRoot = moduleDirectory.resolve("src/main/resources");
+            int count = countLanguageFiles(moduleDirectory, resourceRoot);
+            if (count > 0) {
+                resourceRoots.add(resourceRoot.toUri().toURL());
+                languageFileCount += count;
+            } else if (containsModuleDescriptor(moduleDirectory)) {
                 missingModuleDirectories.add(moduleDirectory);
             }
         }
         if (!missingModuleDirectories.isEmpty()) {
             logger.warn("模块同时缺少中英文语言资源: {}", missingModuleDirectories);
         }
+        if (resourceRoots.isEmpty()) {
+            throw new ModuleInitRuntimeException("入口 POM 对应的模块未找到语言资源，pom: " + pom);
+        }
+        try (URLClassLoader classLoader = new URLClassLoader(resourceRoots.toArray(URL[]::new), null)) {
+            ModuleI18nCatalog catalog = new ModuleI18nCatalog(classLoader);
+            int keyCount = catalog.getOwnerLanguageMessageMap().values().stream()
+                    .mapToInt(languageMap -> languageMap.get("zh").size())
+                    .sum();
+            return new ValidationSummary(catalog.getOwnerLanguageMessageMap().size(), languageFileCount, keyCount);
+        }
     }
 
-    /** 从聚合 POM 收集全部已存在的模块目录。 */
-    private static Set<Path> findReactorModuleDirectories(Path workspace) throws IOException {
-        Path buildRootPom = workspace.resolve("neatlogic-build-root/pom.xml");
-        Set<Path> moduleDirectories = new LinkedHashSet<>();
-        if (!Files.isRegularFile(buildRootPom)) {
-            return moduleDirectories;
+    /** 仅解析入口 POM 的默认模块和所有 Profile 声明，避免注释和插件配置中的同名元素扩大范围。 */
+    private static Set<Path> readModuleDirectories(Path pom) {
+        if (!Files.isRegularFile(pom)) {
+            throw new ModuleInitRuntimeException("构建期语言资源校验入口 POM 不存在或不是文件，pom: " + pom);
         }
-        Matcher matcher = MODULE_PATTERN.matcher(Files.readString(buildRootPom));
-        while (matcher.find()) {
-            Path moduleDirectory = buildRootPom.getParent().resolve(matcher.group(1).trim())
-                    .toAbsolutePath().normalize();
-            if (Files.isDirectory(moduleDirectory)) {
-                moduleDirectories.add(moduleDirectory);
+        try {
+            // 只需要本地模块声明，禁止解析外部实体或加载外部文档。
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newDefaultInstance();
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+            Document project = factory.newDocumentBuilder().parse(pom.toFile());
+            XPath xpath = XPathFactory.newDefaultInstance().newXPath();
+            NodeList modules = (NodeList) xpath.evaluate(
+                    "/project/modules/module | /project/profiles/profile/modules/module", project, XPathConstants.NODESET);
+            if (modules.getLength() == 0) {
+                // Framework 独立发布时没有聚合清单，不能把相邻仓库加入校验。
+                if ("neatlogic-framework".equals(xpath.evaluate("/project/artifactId", project).trim())) {
+                    System.out.println("独立构建，仅校验 Framework 自身语言资源，pom: " + pom);
+                    return Set.of(pom.getParent());
+                }
+                throw new ModuleInitRuntimeException("语言资源校验入口 POM 未声明模块，pom: " + pom);
             }
+            Set<Path> directories = new LinkedHashSet<>();
+            for (int i = 0; i < modules.getLength(); i++) {
+                String module = modules.item(i).getTextContent().trim();
+                if (module.isEmpty()) {
+                    throw new ModuleInitRuntimeException("入口 POM 的模块路径为空，pom: " + pom);
+                }
+                // 未激活的 Profile 可以未检出，已检出的模块按相对于入口 POM 的路径去重。
+                Path directory = pom.getParent().resolve(module).normalize();
+                if (Files.isDirectory(directory)) {
+                    directories.add(directory);
+                }
+            }
+            return directories;
+        } catch (ParserConfigurationException | SAXException | IOException | XPathExpressionException ex) {
+            logger.error("读取语言资源校验入口 POM 失败，pom: {}", pom, ex);
+            throw new ModuleInitRuntimeException("读取语言资源校验入口 POM 失败，pom: " + pom, ex);
         }
-        return moduleDirectories;
+    }
+
+    /** 仅遍历当前模块的主资源目录，校验语言文件相对路径和 owner，并返回文件数。 */
+    private static int countLanguageFiles(Path moduleDirectory, Path resourceRoot) throws IOException {
+        if (!Files.isDirectory(resourceRoot)) {
+            return 0;
+        }
+        String expectedOwner = moduleDirectory.getFileName().toString().replaceFirst("^neatlogic-", "");
+        int[] count = {0};
+        Files.walkFileTree(resourceRoot, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) {
+                if (IGNORED_DIRECTORIES.contains(directory.getFileName().toString())) {
+                    return FileVisitResult.SKIP_SUBTREE;
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                String filename = file.getFileName().toString();
+                if (!"language_zh.json".equals(filename) && !"language_en.json".equals(filename)) {
+                    return FileVisitResult.CONTINUE;
+                }
+                Path relative = resourceRoot.relativize(file);
+                if (relative.getNameCount() != 5 || !relative.startsWith("neatlogic/resources")
+                        || !"i18n".equals(relative.getName(3).toString())) {
+                    throw new ModuleInitRuntimeException("模块语言资源路径不符合规范，resource: " + file);
+                }
+                String owner = relative.getName(2).toString();
+                if (!owner.equals(expectedOwner)) {
+                    throw new ModuleInitRuntimeException("语言资源 owner 与 artifact 目录不一致，resource: " + file
+                            + ", expected: " + expectedOwner + ", actual: " + owner);
+                }
+                count[0]++;
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        return count[0];
     }
 
     /** 判断模块源码中是否声明了模块 servlet 上下文。 */
@@ -190,10 +182,6 @@ public final class ModuleI18nBuildValidator {
             return files.anyMatch(file -> Files.isRegularFile(file)
                     && file.getFileName().toString().endsWith("-servlet-context.xml"));
         }
-    }
-
-    /** 工作区扫描结果。 */
-    private record WorkspaceResources(Set<URL> resourceRoots, Set<Path> moduleDirectories, int languageFileCount) {
     }
 
     /** 构建校验摘要。 */

@@ -49,6 +49,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.zip.GZIPOutputStream;
 
+/** 统一处理登录认证后的会话创建、复用和用户上下文初始化。 */
 public abstract class LoginAuthHandlerBase implements ILoginAuthHandler {
     protected static Logger logger = LoggerFactory.getLogger(LoginAuthHandlerBase.class);
 
@@ -102,7 +103,7 @@ public abstract class LoginAuthHandlerBase implements ILoginAuthHandler {
         loginService = _loginService;
     }
 
-    /** 使用上层入口已解析的时区初始化用户上下文，认证过程不再读取时区 Cookie。 */
+    /** 使用入口解析的时区初始化用户上下文，复用会话时按需补齐内部调用凭据。 */
     @Override
     public UserVo auth(HttpServletRequest request, HttpServletResponse response, String timezone) throws Exception {
         String tenant = request.getHeader("tenant");
@@ -165,6 +166,9 @@ public abstract class LoginAuthHandlerBase implements ILoginAuthHandler {
                     jwtVo = buildJwt(userVo, authenticationInfoVo, getType());
                     userSessionMapper.updateUserSessionCreateTime(jwtVo.getTokenCreateTime(), jwtVo.getTokenHash());
                     setResponseAuthCookie(response, request, tenant, jwtVo);
+                } else if (StringUtils.isBlank(userVo.getAuthorization()) && StringUtils.isBlank(userVo.getCookieAuthorization())) {
+                    // 内部调用需要签名凭据，沿用原会话创建时间，避免刷新会话或使已有凭据失效。
+                    jwtVo = buildJwt(userVo, authenticationInfoVo, getType(), userSessionVo.getTokenCreateTime());
                 }
             }
             userVo.setJwtVo(jwtVo);
@@ -185,15 +189,13 @@ public abstract class LoginAuthHandlerBase implements ILoginAuthHandler {
      */
     public abstract UserVo myAuth(HttpServletRequest request) throws Exception;
 
-    /**
-     * 生成jwt对象
-     *
-     * @param checkUserVo 用户
-     * @return jwt对象
-     * @throws Exception 异常
-     */
+    /** 创建或刷新会话时使用当前时间签发 JWT。 */
     public static JwtVo buildJwt(UserVo checkUserVo, AuthenticationInfoVo authenticationInfoVo, String authType) throws Exception {
-        Long tokenCreateTime = System.currentTimeMillis();
+        return buildJwt(checkUserVo, authenticationInfoVo, authType, System.currentTimeMillis());
+    }
+
+    /** 使用指定的会话创建时间签发 JWT，并将内部调用凭据写入用户对象。 */
+    private static JwtVo buildJwt(UserVo checkUserVo, AuthenticationInfoVo authenticationInfoVo, String authType, Long tokenCreateTime) throws Exception {
         JwtVo jwtVo = new JwtVo(checkUserVo, tokenCreateTime, authenticationInfoVo, authType);
         SecretKeySpec signingKey = new SecretKeySpec(Config.JWT_SECRET().getBytes(), "HmacSHA1");
         Mac mac;

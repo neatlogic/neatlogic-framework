@@ -1032,11 +1032,23 @@
     "databasenotfoundexception": {
       "databasenotfoundexception": "数据库：{0} 不存在"
     },
+    "documentonlinedirectorycreatefailedexception": {
+      "documentonlinedirectorycreatefailedexception": "在线帮助文档目录“{0}”创建失败"
+    },
+    "documentonlineindexbuildfailedexception": {
+      "documentonlineindexbuildfailedexception": "在线帮助文档索引构建失败"
+    },
     "documentonlinejarnameillegalexception": {
       "documentonlinejarnameillegalexception": "在线文档Jar名称：{0}不合法"
     },
+    "documentonlinejarsyncfailedexception": {
+      "documentonlinejarsyncfailedexception": "外置在线帮助文档JAR包同步失败"
+    },
     "documentonlinenotfoundexception": {
       "documentonlinenotfoundexception": "在线帮助文档：“{0}”不存在"
+    },
+    "documentonlineresourcecollectfailedexception": {
+      "documentonlineresourcecollectfailedexception": "在线帮助文档资源采集失败"
     }
   },
   "nfds": {

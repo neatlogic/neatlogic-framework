@@ -19,8 +19,12 @@ import neatlogic.framework.common.util.FileUtil;
 import neatlogic.framework.documentonline.dto.DocumentOnlineConfigVo;
 import neatlogic.framework.documentonline.dto.DocumentOnlineDirectoryVo;
 import neatlogic.framework.documentonline.dto.DocumentOnlineVo;
+import neatlogic.framework.documentonline.exception.DocumentOnlineDirectoryCreateFailedException;
 import neatlogic.framework.documentonline.exception.DocumentOnlineFilePathDuplicateException;
+import neatlogic.framework.documentonline.exception.DocumentOnlineIndexBuildFailedException;
 import neatlogic.framework.documentonline.exception.DocumentOnlineJarNameIllegalException;
+import neatlogic.framework.documentonline.exception.DocumentOnlineJarSyncFailedException;
+import neatlogic.framework.documentonline.exception.DocumentOnlineResourceCollectFailedException;
 import neatlogic.framework.exception.core.ApiRuntimeException;
 import neatlogic.framework.exception.file.FileStorageMediumHandlerNotFoundException;
 import neatlogic.framework.exception.file.UploadFileFailedException;
@@ -177,7 +181,7 @@ public class DocumentOnlineManager {
             throw e;
         } catch (Exception e) {
             // 资源采集失败时终止本次加载，避免用部分文档覆盖原有目录和索引。
-            throw new ApiRuntimeException(e);
+            throw new DocumentOnlineResourceCollectFailedException(e);
         }
         if (!mdResourceByPath.isEmpty()) {
             DocumentOnlineDirectoryVo documentOnlineDirectoryVo = new DocumentOnlineDirectoryVo("root", false);
@@ -264,7 +268,7 @@ public class DocumentOnlineManager {
             } catch (Exception e) {
                 // 提交前失败时保留原目录并向上抛出异常，提交后的资源关闭异常仅记录日志。
                 if (!committed) {
-                    throw new ApiRuntimeException(e);
+                    throw new DocumentOnlineIndexBuildFailedException(e);
                 }
                 logger.error(e.getMessage(), e);
             }
@@ -559,7 +563,8 @@ public class DocumentOnlineManager {
         File documentOnlineHome = new File(documentOnlineHomeDirPath);
         if (!documentOnlineHome.exists()) {
             if (!documentOnlineHome.mkdirs()) {
-                throw new RuntimeException("没有创建文件(" + documentOnlineHomeDirPath + ")权限");
+                // 创建失败时保留目标目录路径，便于排查权限或路径问题。
+                throw new DocumentOnlineDirectoryCreateFailedException(documentOnlineHomeDirPath);
             }
         }
         {
@@ -605,7 +610,7 @@ public class DocumentOnlineManager {
             throw e;
         } catch (Exception e) {
             // 同步失败时终止外置加载，由调用方决定是否回退到内置文档。
-            throw new ApiRuntimeException(e);
+            throw new DocumentOnlineJarSyncFailedException(e);
         }
         // 没有有效文档包时沿用原有的空结果处理。
         if (!mdFileLocationPatternList.isEmpty()) {

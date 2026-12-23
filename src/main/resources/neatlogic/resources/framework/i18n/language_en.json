@@ -1032,11 +1032,23 @@
     "databasenotfoundexception": {
       "databasenotfoundexception": "Database: {0} does not exist"
     },
+    "documentonlinedirectorycreatefailedexception": {
+      "documentonlinedirectorycreatefailedexception": "Failed to create the online help document directory \"{0}\"."
+    },
+    "documentonlineindexbuildfailedexception": {
+      "documentonlineindexbuildfailedexception": "Failed to build the online help document index."
+    },
     "documentonlinejarnameillegalexception": {
       "documentonlinejarnameillegalexception": "Online document Jar name: {0} is illegal"
     },
+    "documentonlinejarsyncfailedexception": {
+      "documentonlinejarsyncfailedexception": "Failed to synchronize the external online help document JAR package."
+    },
     "documentonlinenotfoundexception": {
       "documentonlinenotfoundexception": "Online help document: {0} does not exist"
+    },
+    "documentonlineresourcecollectfailedexception": {
+      "documentonlineresourcecollectfailedexception": "Failed to collect online help document resources."
     }
   },
   "nfds": {

@@ -3,8 +3,11 @@ package neatlogic.framework.documentonline.util;
 import com.alibaba.fastjson.JSONObject;
 import neatlogic.framework.common.config.Config;
 import neatlogic.framework.documentonline.dto.DocumentOnlineDirectoryVo;
+import neatlogic.framework.documentonline.exception.DocumentOnlineDirectoryCreateFailedException;
 import neatlogic.framework.documentonline.exception.DocumentOnlineFilePathDuplicateException;
-import neatlogic.framework.exception.core.ApiRuntimeException;
+import neatlogic.framework.documentonline.exception.DocumentOnlineIndexBuildFailedException;
+import neatlogic.framework.documentonline.exception.DocumentOnlineJarSyncFailedException;
+import neatlogic.framework.documentonline.exception.DocumentOnlineResourceCollectFailedException;
 import neatlogic.framework.exception.file.UploadFileFailedException;
 import neatlogic.framework.file.core.FileStorageMediumFactory;
 import neatlogic.framework.file.core.IFileStorageHandler;
@@ -230,6 +233,23 @@ public class DocumentOnlineManagerTest {
         runIndexTest("auto-valid");
     }
 
+    /** 使用普通文件占用父目录路径，验证创建失败时的异常类型和目标路径。 */
+    @Test
+    public void directoryCreationFailureReportsTargetPath() throws Exception {
+        File parent = temporaryFolder.newFile("blocked");
+        Object previousHome = ReflectionTestUtils.getField(Config.class, "DATA_HOME");
+        try {
+            ReflectionTestUtils.setField(Config.class, "DATA_HOME", parent.getPath());
+            DocumentOnlineDirectoryCreateFailedException error = assertThrows(
+                    DocumentOnlineDirectoryCreateFailedException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
+            assertTrue(error.getMessage(), error.getMessage().contains(
+                    new File(parent, DocumentOnlineManager.OUTSIDE_WAR_DOCUMENTS_ONLINE_JARS).getPath()));
+        } finally {
+            // 恢复数据目录，避免影响其他加载测试。
+            ReflectionTestUtils.setField(Config.class, "DATA_HOME", previousHome);
+        }
+    }
+
     /** 没有外置包时仍加载内置文档。 */
     @Test
     public void missingJarFallsBackToBuiltInDocuments() throws Exception {
@@ -343,7 +363,8 @@ public class DocumentOnlineManagerTest {
             }
             // 第一批资源可正常采集，第二批扫描不存在的 JAR 时必须中止本次加载。
             String missingJar = "jar:" + second.resolve("missing.jar").toUri() + "!/neatlogic/**/*.md";
-            ApiRuntimeException failure = assertThrows(ApiRuntimeException.class, () ->
+            // 资源采集异常应保留原始读取错误。
+            DocumentOnlineResourceCollectFailedException failure = assertThrows(DocumentOnlineResourceCollectFailedException.class, () ->
                     ReflectionTestUtils.invokeMethod(DocumentOnlineManager.class, "initializeIndex",
                             List.of(), List.of(newFile.toUri().toString(), missingJar), false));
             assertTrue(failure.getCause() instanceof IOException);
@@ -388,6 +409,10 @@ public class DocumentOnlineManagerTest {
             assertThrows(DocumentOnlineFilePathDuplicateException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(true));
             return;
         }
+        // CRC 校验失败已有专用异常，不应被同步异常再次包装。
+        if ("auto-crc".equals(scenario)) {
+            assertThrows(UploadFileFailedException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
+        }
         // 手动加载无正文的包只返回扫描信息，不触发内置文档回退。
         if ("auto-empty".equals(scenario)) {
             JSONObject result = DocumentOnlineManager.LoadDocumentsOutsideWar(false);
@@ -397,7 +422,7 @@ public class DocumentOnlineManagerTest {
         }
         if ("auto-mixed".equals(scenario)) {
             // 无可用目录时，手动加载损坏包必须报错，无参调用应直接返回内置目录。
-            assertThrows(ApiRuntimeException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
+            assertThrows(DocumentOnlineJarSyncFailedException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
             assertTrue(DocumentOnlineManager.getDocumentOnlineDirectoryRoot().getChildren().isEmpty());
             JSONObject result = DocumentOnlineManager.LoadDocumentsOutsideWar();
             assertSame(DocumentOnlineManager.getDocumentOnlineDirectoryRoot(), result.get("DOCUMENT_ONLINE_DIRECTORY_ROOT"));
@@ -416,7 +441,7 @@ public class DocumentOnlineManagerTest {
                 // 模拟另一个外置包损坏，手动加载必须报错，自动加载应保留原版本。
                 Files.writeString(Path.of(home, DocumentOnlineManager.OUTSIDE_WAR_DOCUMENTS_ONLINE_JARS,
                         "neatlogic-document-online-commercial.jar"), "broken");
-                assertThrows(ApiRuntimeException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
+                assertThrows(DocumentOnlineJarSyncFailedException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
                 // 返回非空的原目录，避免 AI 调用方再次加载内置文档并覆盖原索引。
                 JSONObject result = DocumentOnlineManager.LoadDocumentsOutsideWar();
                 assertSame(root, result.get("DOCUMENT_ONLINE_DIRECTORY_ROOT"));
@@ -500,13 +525,17 @@ public class DocumentOnlineManagerTest {
                  DirectoryReader reader = DirectoryReader.open(directory)) {
                 // 查询失败、下载中断和损坏包均须保留旧缓存、目录和索引。
                 remote.unavailable = true;
-                assertThrows(ApiRuntimeException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
+                // 同步异常应保留存储处理器抛出的原始异常。
+                DocumentOnlineJarSyncFailedException error = assertThrows(DocumentOnlineJarSyncFailedException.class,
+                        () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
+                assertTrue(error.getCause() instanceof IOException);
+                assertEquals("远端不可用", error.getCause().getMessage());
                 remote.unavailable = false;
                 remote.interrupted = true;
-                assertThrows(ApiRuntimeException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
+                assertThrows(DocumentOnlineJarSyncFailedException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
                 remote.interrupted = false;
                 remote.community = new byte[]{1, 2, 3};
-                assertThrows(ApiRuntimeException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
+                assertThrows(DocumentOnlineJarSyncFailedException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
                 assertSame(root, DocumentOnlineManager.LoadDocumentsOutsideWar().get("DOCUMENT_ONLINE_DIRECTORY_ROOT"));
                 // 远端全部删除后不从缓存重建，自动加载仍保留已发布的目录和索引。
                 remote.community = null;
@@ -555,7 +584,8 @@ public class DocumentOnlineManagerTest {
         if ("locked".equals(scenario)) {
             // 预先占用 Lucene 写锁，使新写入器无法打开。
             try (Lock lock = directory.obtainLock(IndexWriter.WRITE_LOCK_NAME)) {
-                ApiRuntimeException failure = assertThrows(ApiRuntimeException.class, () ->
+                // 索引构建异常应保留写锁冲突原因。
+                DocumentOnlineIndexBuildFailedException failure = assertThrows(DocumentOnlineIndexBuildFailedException.class, () ->
                         ReflectionTestUtils.invokeMethod(DocumentOnlineManager.class, "initializeIndex",
                                 List.of(), List.of(path), false));
                 assertTrue(failure.getCause() instanceof LockObtainFailedException);
@@ -563,7 +593,8 @@ public class DocumentOnlineManagerTest {
         } else {
             // 精确路径在读取文件内容时才报错，此时已经写入第一篇文档。
             String missing = newFile.resolveSibling("missing.md").toUri().toString();
-            ApiRuntimeException failure = assertThrows(ApiRuntimeException.class, () ->
+            // 写入阶段读取文件失败也属于索引构建异常。
+            DocumentOnlineIndexBuildFailedException failure = assertThrows(DocumentOnlineIndexBuildFailedException.class, () ->
                     ReflectionTestUtils.invokeMethod(DocumentOnlineManager.class, "initializeIndex",
                             List.of(), List.of(path, missing), false));
             assertTrue(failure.getCause() instanceof IOException);

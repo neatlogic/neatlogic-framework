@@ -23,12 +23,14 @@ import org.junit.rules.TemporaryFolder;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -47,9 +49,14 @@ public class DocumentOnlineManagerTest {
 
     /** 创建可区分新旧内容的文档包。 */
     private byte[] createJar(int content) throws IOException {
+        return createJar("guide.md", new byte[]{(byte) content});
+    }
+
+    /** 用不同文件名区分社区版和商业版文档，便于核对删除后的索引。 */
+    private static byte[] createJar(String name, byte[] content) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (JarOutputStream jar = new JarOutputStream(bytes)) {
-            jar.putNextEntry(new JarEntry(DOCUMENTS + "guide.md"));
+            jar.putNextEntry(new JarEntry(DOCUMENTS + name));
             jar.write(content);
             // 与实际文档包一致，提供 Spring 扫描所需的目录条目。
             jar.putNextEntry(new JarEntry("neatlogic/"));
@@ -253,6 +260,18 @@ public class DocumentOnlineManagerTest {
         runIndexTest("auto-duplicate");
     }
 
+    /** 同一进程内连续加载相同长度的不同正文，并排除远端已经删除的包。 */
+    @Test
+    public void remoteChangesRefreshCachedDocuments() throws Exception {
+        runIndexTest("auto-remote");
+    }
+
+    /** 远端已删除的缓存不能参与首次加载，访问或下载失败也不能破坏旧版本。 */
+    @Test
+    public void remoteFailurePreservesCachedDocuments() throws Exception {
+        runIndexTest("auto-remote-failure");
+    }
+
     /** 各场景复用独立 JVM 的启动逻辑，避免共用索引和全局目录。 */
     private void runIndexTest(String scenario) throws Exception {
         Path first = temporaryFolder.newFolder("first").toPath();
@@ -346,7 +365,7 @@ public class DocumentOnlineManagerTest {
         }
     }
 
-    /** 在子进程中使用本地存储，同时核对文档树和实际提交的索引。 */
+    /** 在子进程中使用独立存储，同时核对文档树和实际提交的索引。 */
     @SuppressWarnings("unchecked")
     private static void verifyAutomaticLoad(String scenario) throws Exception {
         String home = System.getProperty("java.io.tmpdir");
@@ -356,6 +375,14 @@ public class DocumentOnlineManagerTest {
         Map<String, IFileStorageHandler> handlers = (Map<String, IFileStorageHandler>)
                 ReflectionTestUtils.getField(FileStorageMediumFactory.class, "componentMap");
         handlers.put(local.getName(), local);
+        // 远端场景使用内存存储，与磁盘缓存分开控制。
+        if (scenario.startsWith("auto-remote")) {
+            RemoteDocuments remote = new RemoteDocuments();
+            handlers.put(remote.getName(), remote);
+            ReflectionTestUtils.setField(Config.class, "FILE_HANDLER", remote.getName());
+            verifyRemoteLoad(remote, Path.of(home), "auto-remote-failure".equals(scenario));
+            return;
+        }
         if ("auto-duplicate".equals(scenario)) {
             // 启用回退时仍须向调用方报告内置文档的重复路径。
             assertThrows(DocumentOnlineFilePathDuplicateException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(true));
@@ -401,6 +428,123 @@ public class DocumentOnlineManagerTest {
                 assertEquals(1, reader.docFreq(new Term("filePath", DOCUMENTS + "intro.md")));
                 assertEquals(1, reader.docFreq(new Term("filePath", DOCUMENTS + "guide.md")));
             }
+        }
+    }
+
+    /** 模拟两个固定路径的远端 JAR，支持存在性查询失败和下载中断。 */
+    private static class RemoteDocuments extends LocalFileSystemHandler {
+        private byte[] community;
+        private byte[] commercial;
+        private boolean unavailable;
+        private boolean interrupted;
+
+        @Override
+        public String getName() {
+            return "RUSTFS";
+        }
+
+        private byte[] content(String path) {
+            return path.endsWith("-commercial.jar") ? commercial : community;
+        }
+
+        @Override
+        public boolean isExit(String path) throws IOException {
+            if (unavailable) {
+                throw new IOException("远端不可用");
+            }
+            return content(path) != null;
+        }
+
+        @Override
+        public long getDataLength(String path) {
+            return content(path).length;
+        }
+
+        @Override
+        public InputStream getData(String path) {
+            if (interrupted) {
+                // 已写入部分数据后中断。
+                return new InputStream() {
+                    private int remaining = 8;
+
+                    @Override
+                    public int read() throws IOException {
+                        if (remaining-- <= 0) {
+                            throw new IOException("下载中断");
+                        }
+                        return 1;
+                    }
+                };
+            }
+            return new ByteArrayInputStream(content(path));
+        }
+    }
+
+    /** 通过实际加载入口检查缓存、目录及重新打开的 Lucene 索引。 */
+    private static void verifyRemoteLoad(RemoteDocuments remote, Path home, boolean failure) throws Exception {
+        Path cache = home.resolve(DocumentOnlineManager.OUTSIDE_WAR_DOCUMENTS_ONLINE_JARS)
+                .resolve("neatlogic-document-online.jar");
+        byte[] first = createJar("guide.md", new byte[]{'A'});
+        if (failure) {
+            // 本地有旧包但远端已删除，首次加载必须使用内置文档。
+            Files.write(cache, first);
+            DocumentOnlineManager.LoadDocumentsOutsideWar();
+            assertNotNull(DocumentOnlineManager.getDocumentOnlineDirectoryByFilePath(DOCUMENTS + "intro.md"));
+        }
+        remote.community = first;
+        DocumentOnlineManager.LoadDocumentsOutsideWar(false);
+        assertArrayEquals(first, Files.readAllBytes(cache));
+        if (failure) {
+            DocumentOnlineDirectoryVo root = DocumentOnlineManager.getDocumentOnlineDirectoryRoot();
+            try (Directory directory = FSDirectory.open(Path.of(DocumentOnlineManager.INDEX_DIRECTORY));
+                 DirectoryReader reader = DirectoryReader.open(directory)) {
+                // 查询失败、下载中断和损坏包均须保留旧缓存、目录和索引。
+                remote.unavailable = true;
+                assertThrows(ApiRuntimeException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
+                remote.unavailable = false;
+                remote.interrupted = true;
+                assertThrows(ApiRuntimeException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
+                remote.interrupted = false;
+                remote.community = new byte[]{1, 2, 3};
+                assertThrows(ApiRuntimeException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
+                assertSame(root, DocumentOnlineManager.LoadDocumentsOutsideWar().get("DOCUMENT_ONLINE_DIRECTORY_ROOT"));
+                // 远端全部删除后不从缓存重建，自动加载仍保留已发布的目录和索引。
+                remote.community = null;
+                assertTrue(DocumentOnlineManager.LoadDocumentsOutsideWar(false).isEmpty());
+                assertSame(root, DocumentOnlineManager.LoadDocumentsOutsideWar().get("DOCUMENT_ONLINE_DIRECTORY_ROOT"));
+                assertTrue(reader.isCurrent());
+                assertArrayEquals(first, Files.readAllBytes(cache));
+            }
+        } else {
+            // 同大小不同内容必须切换正文，内容不变则保留缓存文件时间。
+            remote.community = createJar("guide.md", new byte[]{'B'});
+            assertEquals(first.length, remote.community.length);
+            DocumentOnlineManager.LoadDocumentsOutsideWar(false);
+            try (Directory directory = FSDirectory.open(Path.of(DocumentOnlineManager.INDEX_DIRECTORY));
+                 DirectoryReader reader = DirectoryReader.open(directory)) {
+                assertEquals("B", reader.document(0).get("content"));
+            }
+            assertArrayEquals(remote.community, Files.readAllBytes(cache));
+            Files.setLastModifiedTime(cache, FileTime.fromMillis(1000000000000L));
+            FileTime modified = Files.getLastModifiedTime(cache);
+            remote.commercial = createJar("extra.md", new byte[]{'C'});
+            DocumentOnlineManager.LoadDocumentsOutsideWar(false);
+            assertEquals(modified, Files.getLastModifiedTime(cache));
+            assertNotNull(DocumentOnlineManager.getDocumentOnlineDirectoryByFilePath(DOCUMENTS + "extra.md"));
+            // 删除商业包并改变社区包长度，旧文档不能再次进入目录或索引。
+            remote.commercial = null;
+            remote.community = createJar("guide.md", new byte[]{'N', 'e', 'w'});
+            DocumentOnlineManager.LoadDocumentsOutsideWar(false);
+            assertNull(DocumentOnlineManager.getDocumentOnlineDirectoryByFilePath(DOCUMENTS + "extra.md"));
+            try (Directory directory = FSDirectory.open(Path.of(DocumentOnlineManager.INDEX_DIRECTORY));
+                 DirectoryReader reader = DirectoryReader.open(directory)) {
+                assertEquals(1, reader.numDocs());
+                assertEquals("New", reader.document(0).get("content"));
+            }
+        }
+        // 成功和失败都不能遗留下载暂存文件。
+        try (java.util.stream.Stream<Path> files = Files.list(home)) {
+            assertFalse(files.anyMatch(path -> path.getFileName().toString().endsWith(".tmp")));
         }
     }
 

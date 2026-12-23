@@ -575,48 +575,65 @@ public class DocumentOnlineManager {
                 }
             }
         }
+        // 只扫描本次确认存在且校验通过的文档包，避免重新加载远端已删除的缓存。
+        List<String> mappingJsonLocationPatternList = new ArrayList<>();
+        List<String> mdFileLocationPatternList = new ArrayList<>();
         try {
             List<String> filePathList = new ArrayList<>();
             filePathList.add(documentOnlineHomeDirPath + "/" + COMMERCIAL_JAR_NAME_PREFIX + SUFFIX);
             filePathList.add(documentOnlineHomeDirPath + "/" + COMMUNITY_JAR_NAME_PREFIX + SUFFIX);
+            // 同一次加载使用同一存储配置判断文件是否存在及是否需要同步。
+            String handlerName = Config.FILE_HANDLER();
             for (String filePath : filePathList) {
-                boolean exists = FileUtil.exists(Config.FILE_HANDLER() + ":" + filePath);
-                if (exists) {
-                    Path targetPath = Paths.get(filePath);
-                    File file = targetPath.toFile();
-                    if (file.exists()) {
-                        long dataLength = FileUtil.getDataLength(Config.FILE_HANDLER() + ":" + filePath);
-                        if (dataLength == file.length()) {
-                            continue;
-                        } else {
-                            boolean delete = file.delete();
-                        }
-                    }
-                    try (InputStream inputStream = FileUtil.getData(Config.FILE_HANDLER() + ":" + filePath)) {
-                        long length = Files.copy(inputStream, targetPath);
-                    }
+                String storagePath = handlerName + ":" + filePath;
+                if (!FileUtil.exists(storagePath)) {
+                    // 原目录可能仍引用缓存文件，远端不存在时仅排除本次加载。
+                    continue;
                 }
+                Path targetPath = Paths.get(filePath);
+                if ("FILE".equalsIgnoreCase(handlerName)) {
+                    // 本地存储直接校验原文件，无需下载或替换。
+                    validateDocumentJar(targetPath);
+                } else {
+                    syncDocumentJar(storagePath, targetPath);
+                }
+                mappingJsonLocationPatternList.add("jar:file:" + filePath + "!/neatlogic/**/documentonline-mapping.json");
+                mdFileLocationPatternList.add("jar:file:" + filePath + "!/neatlogic/**/*.md");
             }
+        } catch (ApiRuntimeException e) {
+            // 保留原有文档包校验异常。
+            throw e;
         } catch (Exception e) {
-            logger.error(e.getMessage(), e);
+            // 同步失败时终止外置加载，由调用方决定是否回退到内置文档。
+            throw new ApiRuntimeException(e);
         }
-        List<String> mappingJsonLocationPatternList = new ArrayList<>();
-        List<String> mdFileLocationPatternList = new ArrayList<>();
-        File[] listFiles = documentOnlineHome.listFiles();
-        if (listFiles != null && listFiles.length > 0) {
-            for (File file : listFiles) {
-                // 资源扫描仍可能读到 CRC 错误的文档，先逐包校验，避免损坏内容进入目录和索引。
-                try {
-                    validateDocumentJar(file.toPath());
-                } catch (IOException e) {
-                    throw new ApiRuntimeException(e);
-                }
-                mappingJsonLocationPatternList.add("jar:file:" + documentOnlineHomeDirPath + "/" + file.getName() + "!/neatlogic/**/documentonline-mapping.json");
-                mdFileLocationPatternList.add("jar:file:" + documentOnlineHomeDirPath + "/" +  file.getName() + "!/neatlogic/**/*.md");
-            }
+        // 没有有效文档包时沿用原有的空结果处理。
+        if (!mdFileLocationPatternList.isEmpty()) {
             return DocumentOnlineManager.initializeIndex(mappingJsonLocationPatternList, mdFileLocationPatternList, true);
         }
         return new JSONObject();
+    }
+
+    /** 在扫描目录外暂存远端文档包，下载和校验成功后才允许替换缓存。 */
+    private static void syncDocumentJar(String storagePath, Path targetPath) throws Exception {
+        Path tempFile = Files.createTempFile(Paths.get(Config.DATA_HOME()), "documentonline-", ".tmp");
+        try {
+            try (InputStream inputStream = FileUtil.getData(storagePath)) {
+                Files.copy(inputStream, tempFile, StandardCopyOption.REPLACE_EXISTING);
+            }
+            validateDocumentJar(tempFile);
+            // 同大小的 JAR 也可能包含不同正文，逐字节比较后再原子替换。
+            if (!Files.exists(targetPath) || Files.mismatch(tempFile, targetPath) != -1L) {
+                Files.move(tempFile, targetPath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            // 清理失败不掩盖原始下载或校验异常。
+            try {
+                Files.deleteIfExists(tempFile);
+            } catch (IOException e) {
+                logger.warn(e.getMessage(), e);
+            }
+        }
     }
 
     /**

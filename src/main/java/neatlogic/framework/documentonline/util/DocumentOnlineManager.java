@@ -519,11 +519,42 @@ public class DocumentOnlineManager {
         return path.substring(separatorIndex + 1);
     }
 
-    /**
-     * 从war包外部加载在线文档
-     * @return
-     */
+    /** 启动和 AI 按需加载时默认允许回退到内置文档。 */
     public static JSONObject LoadDocumentsOutsideWar() {
+        return LoadDocumentsOutsideWar(true);
+    }
+
+    /**
+     * 从war包外部加载在线文档。
+     * @param fallbackToWithinWar 外置文档不可用且没有可用目录时是否回退到内置文档
+     * @return 本次加载结果，保留原目录时返回当前可用目录
+     */
+    public static synchronized JSONObject LoadDocumentsOutsideWar(boolean fallbackToWithinWar) {
+        // 手动导入或加载只读取外置文档，异常直接交给调用方处理。
+        if (!fallbackToWithinWar) {
+            return loadExternalDocuments();
+        }
+        try {
+            // 没有扫描到文档时也会返回扫描路径，只有生成目录才表示本次加载成功。
+            JSONObject resultObj = loadExternalDocuments();
+            if (resultObj.containsKey("DOCUMENT_ONLINE_DIRECTORY_ROOT")) {
+                return resultObj;
+            }
+        } catch (Exception e) {
+            logger.error("外置在线文档加载失败", e);
+        }
+        // 保留已发布的目录和索引，仅在没有可用目录时加载内置文档，内置加载异常继续抛出。
+        if (CollectionUtils.isEmpty(DOCUMENT_ONLINE_DIRECTORY_ROOT.getChildren())) {
+            return LoadDocumentsWithinWar();
+        }
+        // 返回已有目录，避免调用方将空结果误判为需要重新加载内置文档。
+        JSONObject resultObj = new JSONObject();
+        resultObj.put("DOCUMENT_ONLINE_DIRECTORY_ROOT", DOCUMENT_ONLINE_DIRECTORY_ROOT);
+        return resultObj;
+    }
+
+    /** 仅加载外置文档，由调用方决定是否回退。 */
+    private static JSONObject loadExternalDocuments() {
         String documentOnlineHomeDirPath = Config.DATA_HOME() + OUTSIDE_WAR_DOCUMENTS_ONLINE_JARS;
         File documentOnlineHome = new File(documentOnlineHomeDirPath);
         if (!documentOnlineHome.exists()) {
@@ -574,6 +605,12 @@ public class DocumentOnlineManager {
         File[] listFiles = documentOnlineHome.listFiles();
         if (listFiles != null && listFiles.length > 0) {
             for (File file : listFiles) {
+                // 资源扫描仍可能读到 CRC 错误的文档，先逐包校验，避免损坏内容进入目录和索引。
+                try {
+                    validateDocumentJar(file.toPath());
+                } catch (IOException e) {
+                    throw new ApiRuntimeException(e);
+                }
                 mappingJsonLocationPatternList.add("jar:file:" + documentOnlineHomeDirPath + "/" + file.getName() + "!/neatlogic/**/documentonline-mapping.json");
                 mdFileLocationPatternList.add("jar:file:" + documentOnlineHomeDirPath + "/" +  file.getName() + "!/neatlogic/**/*.md");
             }

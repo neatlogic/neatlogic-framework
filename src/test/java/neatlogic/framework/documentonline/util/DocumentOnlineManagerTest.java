@@ -9,6 +9,7 @@ import neatlogic.framework.exception.file.UploadFileFailedException;
 import neatlogic.framework.file.core.FileStorageMediumFactory;
 import neatlogic.framework.file.core.IFileStorageHandler;
 import neatlogic.module.framework.file.handler.LocalFileSystemHandler;
+import neatlogic.module.framework.startup.DocumentOnlineInitializeIndexHandler;
 import org.apache.lucene.index.DirectoryReader;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.Term;
@@ -40,8 +41,9 @@ import static org.junit.Assert.*;
 public class DocumentOnlineManagerTest {
     private static final String DOCUMENTS = "neatlogic/resources/test/documentonline/help/";
 
+    // 使用构建目录，避免系统临时路径中的 # 被解析为 JAR URL 的片段标识。
     @Rule
-    public final TemporaryFolder temporaryFolder = new TemporaryFolder();
+    public final TemporaryFolder temporaryFolder = new TemporaryFolder(new File("target").getAbsoluteFile());
 
     /** 创建可区分新旧内容的文档包。 */
     private byte[] createJar(int content) throws IOException {
@@ -49,6 +51,8 @@ public class DocumentOnlineManagerTest {
         try (JarOutputStream jar = new JarOutputStream(bytes)) {
             jar.putNextEntry(new JarEntry(DOCUMENTS + "guide.md"));
             jar.write(content);
+            // 与实际文档包一致，提供 Spring 扫描所需的目录条目。
+            jar.putNextEntry(new JarEntry("neatlogic/"));
         }
         return bytes.toByteArray();
     }
@@ -126,7 +130,14 @@ public class DocumentOnlineManagerTest {
         assertThrows(UploadFileFailedException.class, () -> importJar(new MockMultipartFile("file", filename, null, new byte[0]), local));
         byte[] truncated = Arrays.copyOf(original, original.length / 2);
         assertThrows(IOException.class, () -> importJar(new MockMultipartFile("file", filename, null, truncated), local));
-        // 只修改中央目录的 CRC，验证能打开的损坏包也会被拒绝。
+        // 验证能打开的损坏包也会被拒绝。
+        byte[] damaged = createDamagedJar();
+        assertThrows(UploadFileFailedException.class, () -> importJar(new MockMultipartFile("file", filename, null, damaged), local));
+        assertArrayEquals(original, Files.readAllBytes(target));
+    }
+
+    /** 只修改中央目录的 CRC，模拟可以扫描但内容校验失败的外置包。 */
+    private byte[] createDamagedJar() throws IOException {
         byte[] damaged = createJar(2);
         for (int i = 0; i < damaged.length - 16; i++) {
             if (damaged[i] == 'P' && damaged[i + 1] == 'K' && damaged[i + 2] == 1 && damaged[i + 3] == 2) {
@@ -134,8 +145,7 @@ public class DocumentOnlineManagerTest {
                 break;
             }
         }
-        assertThrows(UploadFileFailedException.class, () -> importJar(new MockMultipartFile("file", filename, null, damaged), local));
-        assertArrayEquals(original, Files.readAllBytes(target));
+        return damaged;
     }
 
     /** 使用非空目录模拟无法原子替换的目标，验证失败时不删除原目标。 */
@@ -207,12 +217,71 @@ public class DocumentOnlineManagerTest {
         runIndexTest("read");
     }
 
+    /** 有效外置包应优先使用，后续加载失败也不能覆盖已发布的目录和索引。 */
+    @Test
+    public void validExternalDocumentsSurviveReloadFailure() throws Exception {
+        runIndexTest("auto-valid");
+    }
+
+    /** 没有外置包时仍加载内置文档。 */
+    @Test
+    public void missingJarFallsBackToBuiltInDocuments() throws Exception {
+        runIndexTest("auto-missing");
+    }
+
+    /** 只有清单的包会返回扫描路径，但没有生成文档目录。 */
+    @Test
+    public void jarWithoutMarkdownFallsBackToBuiltInDocuments() throws Exception {
+        runIndexTest("auto-empty");
+    }
+
+    /** 可以扫描到 Markdown 但 CRC 不匹配时仍应回退。 */
+    @Test
+    public void damagedContentFallsBackToBuiltInDocuments() throws Exception {
+        runIndexTest("auto-crc");
+    }
+
+    /** 多个包中有一个损坏时不能发布部分外置文档。 */
+    @Test
+    public void damagedJarPreventsPartialExternalIndex() throws Exception {
+        runIndexTest("auto-mixed");
+    }
+
+    /** 外置包损坏且内置文档路径重复时，内置加载异常必须继续抛出。 */
+    @Test
+    public void builtInFailureIsReportedAfterFallback() throws Exception {
+        runIndexTest("auto-duplicate");
+    }
+
     /** 各场景复用独立 JVM 的启动逻辑，避免共用索引和全局目录。 */
     private void runIndexTest(String scenario) throws Exception {
         Path first = temporaryFolder.newFolder("first").toPath();
         Path second = temporaryFolder.newFolder("second").toPath();
         Files.writeString(Files.createDirectories(first.resolve(DOCUMENTS)).resolve("guide.md"), "guide");
         Files.writeString(Files.createDirectories(second.resolve(DOCUMENTS)).resolve("intro.md"), "intro");
+
+        // 在独立的数据目录中准备外置包，内置文档通过类路径提供。
+        if (scenario.startsWith("auto-")) {
+            Path jars = temporaryFolder.newFolder(DocumentOnlineManager.OUTSIDE_WAR_DOCUMENTS_ONLINE_JARS).toPath();
+            Path community = jars.resolve("neatlogic-document-online.jar");
+            if ("auto-valid".equals(scenario) || "auto-mixed".equals(scenario)) {
+                Files.write(community, createJar('X'));
+            } else if ("auto-crc".equals(scenario)) {
+                Files.write(community, createDamagedJar());
+            } else if ("auto-empty".equals(scenario)) {
+                try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(community))) {
+                    // 保证资源扫描正常完成，仅缺少 Markdown 文件。
+                    jar.putNextEntry(new JarEntry("neatlogic/"));
+                    jar.putNextEntry(new JarEntry("META-INF/MANIFEST.MF"));
+                    jar.write("Manifest-Version: 1.0\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+            } else if ("auto-duplicate".equals(scenario)) {
+                Files.writeString(second.resolve(DOCUMENTS + "guide.md"), "duplicate");
+            }
+            if ("auto-mixed".equals(scenario) || "auto-duplicate".equals(scenario)) {
+                Files.writeString(jars.resolve("neatlogic-document-online-commercial.jar"), "broken");
+            }
+        }
 
         String classPath = first + File.pathSeparator + second + File.pathSeparator
                 + System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
@@ -234,6 +303,11 @@ public class DocumentOnlineManagerTest {
     }
 
     public static void main(String[] args) throws Exception {
+        // 自动加载场景从空目录开始，避免提前加载内置文档掩盖回退失败。
+        if (args[1].startsWith("auto-")) {
+            verifyAutomaticLoad(args[1]);
+            return;
+        }
         DocumentOnlineManager.LoadDocumentsWithinWar();
         DocumentOnlineDirectoryVo root = DocumentOnlineManager.getDocumentOnlineDirectoryRoot();
         assertNotNull(DocumentOnlineManager.getDocumentOnlineDirectoryByFilePath(DOCUMENTS + "guide.md"));
@@ -269,6 +343,64 @@ public class DocumentOnlineManagerTest {
             assertTrue(error.getMessage(), error.getMessage().contains(duplicate));
             assertSame(root, DocumentOnlineManager.getDocumentOnlineDirectoryRoot());
             assertTrue(reader.isCurrent());
+        }
+    }
+
+    /** 在子进程中使用本地存储，同时核对文档树和实际提交的索引。 */
+    @SuppressWarnings("unchecked")
+    private static void verifyAutomaticLoad(String scenario) throws Exception {
+        String home = System.getProperty("java.io.tmpdir");
+        LocalFileSystemHandler local = new LocalFileSystemHandler();
+        ReflectionTestUtils.setField(Config.class, "DATA_HOME", home);
+        ReflectionTestUtils.setField(Config.class, "FILE_HANDLER", local.getName());
+        Map<String, IFileStorageHandler> handlers = (Map<String, IFileStorageHandler>)
+                ReflectionTestUtils.getField(FileStorageMediumFactory.class, "componentMap");
+        handlers.put(local.getName(), local);
+        if ("auto-duplicate".equals(scenario)) {
+            // 启用回退时仍须向调用方报告内置文档的重复路径。
+            assertThrows(DocumentOnlineFilePathDuplicateException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(true));
+            return;
+        }
+        // 手动加载无正文的包只返回扫描信息，不触发内置文档回退。
+        if ("auto-empty".equals(scenario)) {
+            JSONObject result = DocumentOnlineManager.LoadDocumentsOutsideWar(false);
+            assertFalse(result.isEmpty());
+            assertFalse(result.containsKey("DOCUMENT_ONLINE_DIRECTORY_ROOT"));
+            assertTrue(DocumentOnlineManager.getDocumentOnlineDirectoryRoot().getChildren().isEmpty());
+        }
+        if ("auto-mixed".equals(scenario)) {
+            // 无可用目录时，手动加载损坏包必须报错，无参调用应直接返回内置目录。
+            assertThrows(ApiRuntimeException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
+            assertTrue(DocumentOnlineManager.getDocumentOnlineDirectoryRoot().getChildren().isEmpty());
+            JSONObject result = DocumentOnlineManager.LoadDocumentsOutsideWar();
+            assertSame(DocumentOnlineManager.getDocumentOnlineDirectoryRoot(), result.get("DOCUMENT_ONLINE_DIRECTORY_ROOT"));
+        } else {
+            // 其余场景通过实际启动入口验证默认回退行为。
+            assertEquals(1, new DocumentOnlineInitializeIndexHandler().executeForAllTenant());
+        }
+        DocumentOnlineDirectoryVo root = DocumentOnlineManager.getDocumentOnlineDirectoryRoot();
+        assertNotNull(DocumentOnlineManager.getDocumentOnlineDirectoryByFilePath(DOCUMENTS + "guide.md"));
+        try (Directory directory = FSDirectory.open(Path.of(DocumentOnlineManager.INDEX_DIRECTORY));
+             DirectoryReader reader = DirectoryReader.open(directory)) {
+            if ("auto-valid".equals(scenario)) {
+                assertNull(DocumentOnlineManager.getDocumentOnlineDirectoryByFilePath(DOCUMENTS + "intro.md"));
+                assertEquals(1, reader.numDocs());
+                assertEquals("X", reader.document(0).get("content"));
+                // 模拟另一个外置包损坏，手动加载必须报错，自动加载应保留原版本。
+                Files.writeString(Path.of(home, DocumentOnlineManager.OUTSIDE_WAR_DOCUMENTS_ONLINE_JARS,
+                        "neatlogic-document-online-commercial.jar"), "broken");
+                assertThrows(ApiRuntimeException.class, () -> DocumentOnlineManager.LoadDocumentsOutsideWar(false));
+                // 返回非空的原目录，避免 AI 调用方再次加载内置文档并覆盖原索引。
+                JSONObject result = DocumentOnlineManager.LoadDocumentsOutsideWar();
+                assertSame(root, result.get("DOCUMENT_ONLINE_DIRECTORY_ROOT"));
+                assertSame(root, DocumentOnlineManager.getDocumentOnlineDirectoryRoot());
+                assertTrue(reader.isCurrent());
+            } else {
+                // intro.md 仅存在于内置文档，必须同时出现在目录和索引中。
+                assertNotNull(DocumentOnlineManager.getDocumentOnlineDirectoryByFilePath(DOCUMENTS + "intro.md"));
+                assertEquals(1, reader.docFreq(new Term("filePath", DOCUMENTS + "intro.md")));
+                assertEquals(1, reader.docFreq(new Term("filePath", DOCUMENTS + "guide.md")));
+            }
         }
     }
 

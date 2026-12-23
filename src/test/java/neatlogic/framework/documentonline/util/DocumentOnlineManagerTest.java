@@ -4,11 +4,13 @@ import com.alibaba.fastjson.JSONObject;
 import neatlogic.framework.common.config.Config;
 import neatlogic.framework.documentonline.dto.DocumentOnlineDirectoryVo;
 import neatlogic.framework.documentonline.exception.DocumentOnlineFilePathDuplicateException;
+import neatlogic.framework.exception.core.ApiRuntimeException;
 import neatlogic.framework.exception.file.UploadFileFailedException;
 import neatlogic.framework.file.core.FileStorageMediumFactory;
 import neatlogic.framework.file.core.IFileStorageHandler;
 import neatlogic.module.framework.file.handler.LocalFileSystemHandler;
 import org.apache.lucene.index.DirectoryReader;
+import org.apache.lucene.index.Term;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.store.FSDirectory;
 import org.junit.Rule;
@@ -24,6 +26,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarEntry;
@@ -183,7 +186,7 @@ public class DocumentOnlineManagerTest {
         }
     }
 
-    /** 独立 JVM 隔离临时索引，并确保退出进程的回归不会中断整个测试套件。 */
+    /** 在独立 JVM 中验证资源扫描失败和路径重复均不会覆盖已发布的目录及索引。 */
     @Test
     public void duplicatePathPreservesPublishedDirectoryAndIndex() throws Exception {
         Path first = temporaryFolder.newFolder("first").toPath();
@@ -218,6 +221,22 @@ public class DocumentOnlineManagerTest {
         try (Directory directory = FSDirectory.open(Path.of(DocumentOnlineManager.INDEX_DIRECTORY));
              DirectoryReader reader = DirectoryReader.open(directory)) {
             assertTrue(reader.numDocs() >= 2);
+            // 第一批资源可正常采集，第二批扫描不存在的 JAR 时必须中止本次加载。
+            Path second = Path.of(args[0]);
+            Path newFile = Files.writeString(second.resolve(DOCUMENTS + "new.md"), "new");
+            String missingJar = "jar:" + second.resolve("missing.jar").toUri() + "!/neatlogic/**/*.md";
+            ApiRuntimeException failure = assertThrows(ApiRuntimeException.class, () ->
+                    ReflectionTestUtils.invokeMethod(DocumentOnlineManager.class, "initializeIndex",
+                            List.of(), List.of(newFile.toUri().toString(), missingJar), false));
+            assertTrue(failure.getCause() instanceof IOException);
+            // 原目录引用和索引版本不变，原来的两篇文档仍可检索。
+            assertSame(root, DocumentOnlineManager.getDocumentOnlineDirectoryRoot());
+            assertTrue(reader.isCurrent());
+            assertEquals(1, reader.docFreq(new Term("filePath", DOCUMENTS + "guide.md")));
+            assertEquals(1, reader.docFreq(new Term("filePath", DOCUMENTS + "intro.md")));
+            assertEquals(0, reader.docFreq(new Term("filePath", DOCUMENTS + "new.md")));
+
+            // 重复路径仍抛出专用异常。
             String duplicate = DOCUMENTS + "guide.md";
             Files.writeString(Path.of(args[0]).resolve(duplicate), "duplicate");
             DocumentOnlineFilePathDuplicateException error = assertThrows(

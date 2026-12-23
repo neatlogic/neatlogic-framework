@@ -21,6 +21,7 @@ import neatlogic.framework.documentonline.dto.DocumentOnlineDirectoryVo;
 import neatlogic.framework.documentonline.dto.DocumentOnlineVo;
 import neatlogic.framework.documentonline.exception.DocumentOnlineFilePathDuplicateException;
 import neatlogic.framework.documentonline.exception.DocumentOnlineJarNameIllegalException;
+import neatlogic.framework.exception.core.ApiRuntimeException;
 import neatlogic.framework.exception.file.FileStorageMediumHandlerNotFoundException;
 import neatlogic.framework.exception.file.UploadFileFailedException;
 import neatlogic.framework.file.core.FileStorageMediumFactory;
@@ -175,7 +176,8 @@ public class DocumentOnlineManager {
         } catch (DocumentOnlineFilePathDuplicateException e) {
             throw e;
         } catch (Exception e) {
-            logger.error(e.getMessage(), e);
+            // 资源采集失败时终止本次加载，避免用部分文档覆盖原有目录和索引。
+            throw new ApiRuntimeException(e);
         }
         if (!mdResourceByPath.isEmpty()) {
             DocumentOnlineDirectoryVo documentOnlineDirectoryVo = new DocumentOnlineDirectoryVo("root", false);

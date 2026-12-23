@@ -186,6 +186,9 @@ public class DocumentOnlineManager {
             // 2.创建dir目录对象，目录对象表示索引库的位置
             // 3.创建IndexWriterConfig对象，这个对象中指定切分词使用的分词器
             IndexWriterConfig config = new IndexWriterConfig(analyzer);
+            // 构建中断时由写入器关闭操作回滚未提交的删除和写入，保留原索引。
+            config.setCommitOnClose(false);
+            boolean committed = false;
             // 4.创建IndexWriter输出流对象，指定输出的位置和使用的config初始化对象
             try (Directory dir = MMapDirectory.open(Paths.get(INDEX_DIRECTORY));
                  IndexWriter indexWriter = new IndexWriter(dir, config)) {
@@ -253,13 +256,18 @@ public class DocumentOnlineManager {
                     indexWriter.addDocument(document);
                 }
                 resultObj.put("mdResourceURLList", mdResourceURLList);
-            } catch (Exception e) {
-                logger.error(e.getMessage(), e);
-            } finally {
-                // 禁止添加子节点
+                // 先完成目录排序并禁止添加子节点，索引提交成功后再发布对应目录。
                 documentOnlineDirectoryVo.noAllowedAddChild();
+                indexWriter.commit();
+                DOCUMENT_ONLINE_DIRECTORY_ROOT = documentOnlineDirectoryVo;
+                committed = true;
+            } catch (Exception e) {
+                // 提交前失败时保留原目录并向上抛出异常，提交后的资源关闭异常仅记录日志。
+                if (!committed) {
+                    throw new ApiRuntimeException(e);
+                }
+                logger.error(e.getMessage(), e);
             }
-            DOCUMENT_ONLINE_DIRECTORY_ROOT = documentOnlineDirectoryVo;
             resultObj.put("DOCUMENT_ONLINE_DIRECTORY_ROOT", documentOnlineDirectoryVo);
         }
         for (DocumentOnlineConfigVo documentOnlineConfigVo : mappingConfigList) {

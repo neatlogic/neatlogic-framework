@@ -10,9 +10,12 @@ import neatlogic.framework.file.core.FileStorageMediumFactory;
 import neatlogic.framework.file.core.IFileStorageHandler;
 import neatlogic.module.framework.file.handler.LocalFileSystemHandler;
 import org.apache.lucene.index.DirectoryReader;
+import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.Term;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.store.FSDirectory;
+import org.apache.lucene.store.Lock;
+import org.apache.lucene.store.LockObtainFailedException;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -189,6 +192,23 @@ public class DocumentOnlineManagerTest {
     /** 在独立 JVM 中验证资源扫描失败和路径重复均不会覆盖已发布的目录及索引。 */
     @Test
     public void duplicatePathPreservesPublishedDirectoryAndIndex() throws Exception {
+        runIndexTest("scan");
+    }
+
+    /** 写锁冲突不能发布空目录，释放锁后应能正常重建。 */
+    @Test
+    public void lockedIndexPreservesPublishedDirectoryAndIndex() throws Exception {
+        runIndexTest("locked");
+    }
+
+    /** 第二篇文档读取失败时，第一篇的写入和旧索引的删除都应回滚。 */
+    @Test
+    public void failedReadRollsBackPartialIndex() throws Exception {
+        runIndexTest("read");
+    }
+
+    /** 各场景复用独立 JVM 的启动逻辑，避免共用索引和全局目录。 */
+    private void runIndexTest(String scenario) throws Exception {
         Path first = temporaryFolder.newFolder("first").toPath();
         Path second = temporaryFolder.newFolder("second").toPath();
         Files.writeString(Files.createDirectories(first.resolve(DOCUMENTS)).resolve("guide.md"), "guide");
@@ -201,7 +221,7 @@ public class DocumentOnlineManagerTest {
         Path output = temporaryFolder.newFile("output.log").toPath();
         Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-Djava.io.tmpdir=" + temporaryFolder.getRoot(), "-Dfile.encoding=UTF-8", "@" + args,
-                DocumentOnlineManagerTest.class.getName(), second.toString())
+                DocumentOnlineManagerTest.class.getName(), second.toString(), scenario)
                 .redirectErrorStream(true).redirectOutput(output.toFile()).start();
         try {
             assertTrue(process.waitFor(30, TimeUnit.SECONDS));
@@ -221,9 +241,14 @@ public class DocumentOnlineManagerTest {
         try (Directory directory = FSDirectory.open(Path.of(DocumentOnlineManager.INDEX_DIRECTORY));
              DirectoryReader reader = DirectoryReader.open(directory)) {
             assertTrue(reader.numDocs() >= 2);
-            // 第一批资源可正常采集，第二批扫描不存在的 JAR 时必须中止本次加载。
+            // 构建阶段的故障使用确切的文件路径，保证资源扫描先正常完成。
             Path second = Path.of(args[0]);
             Path newFile = Files.writeString(second.resolve(DOCUMENTS + "new.md"), "new");
+            if (!"scan".equals(args[1])) {
+                verifyFailedRebuild(args[1], root, directory, reader, newFile);
+                return;
+            }
+            // 第一批资源可正常采集，第二批扫描不存在的 JAR 时必须中止本次加载。
             String missingJar = "jar:" + second.resolve("missing.jar").toUri() + "!/neatlogic/**/*.md";
             ApiRuntimeException failure = assertThrows(ApiRuntimeException.class, () ->
                     ReflectionTestUtils.invokeMethod(DocumentOnlineManager.class, "initializeIndex",
@@ -244,6 +269,49 @@ public class DocumentOnlineManagerTest {
             assertTrue(error.getMessage(), error.getMessage().contains(duplicate));
             assertSame(root, DocumentOnlineManager.getDocumentOnlineDirectoryRoot());
             assertTrue(reader.isCurrent());
+        }
+    }
+
+    /** 验证写入器打开失败或部分写入后失败时，内存目录与磁盘索引都保留原版本。 */
+    private static void verifyFailedRebuild(String scenario, DocumentOnlineDirectoryVo root, Directory directory,
+                                            DirectoryReader reader, Path newFile) throws Exception {
+        String path = newFile.toUri().toString();
+        if ("locked".equals(scenario)) {
+            // 预先占用 Lucene 写锁，使新写入器无法打开。
+            try (Lock lock = directory.obtainLock(IndexWriter.WRITE_LOCK_NAME)) {
+                ApiRuntimeException failure = assertThrows(ApiRuntimeException.class, () ->
+                        ReflectionTestUtils.invokeMethod(DocumentOnlineManager.class, "initializeIndex",
+                                List.of(), List.of(path), false));
+                assertTrue(failure.getCause() instanceof LockObtainFailedException);
+            }
+        } else {
+            // 精确路径在读取文件内容时才报错，此时已经写入第一篇文档。
+            String missing = newFile.resolveSibling("missing.md").toUri().toString();
+            ApiRuntimeException failure = assertThrows(ApiRuntimeException.class, () ->
+                    ReflectionTestUtils.invokeMethod(DocumentOnlineManager.class, "initializeIndex",
+                            List.of(), List.of(path, missing), false));
+            assertTrue(failure.getCause() instanceof IOException);
+            assertTrue(failure.getCause().getMessage().contains("missing.md"));
+        }
+        // 重新打开磁盘索引，防止仅检查旧读者的快照而漏掉部分提交。
+        assertSame(root, DocumentOnlineManager.getDocumentOnlineDirectoryRoot());
+        assertTrue(reader.isCurrent());
+        try (DirectoryReader current = DirectoryReader.open(directory)) {
+            assertEquals(reader.numDocs(), current.numDocs());
+            assertEquals(1, current.docFreq(new Term("filePath", DOCUMENTS + "guide.md")));
+            assertEquals(1, current.docFreq(new Term("filePath", DOCUMENTS + "intro.md")));
+            assertEquals(0, current.docFreq(new Term("filePath", DOCUMENTS + "new.md")));
+        }
+
+        // 故障消除后重新构建，确认写锁已释放，目录和索引均切换到新文档。
+        ReflectionTestUtils.invokeMethod(DocumentOnlineManager.class, "initializeIndex", List.of(), List.of(path), false);
+        assertNotSame(root, DocumentOnlineManager.getDocumentOnlineDirectoryRoot());
+        assertNotNull(DocumentOnlineManager.getDocumentOnlineDirectoryByFilePath(DOCUMENTS + "new.md"));
+        assertNull(DocumentOnlineManager.getDocumentOnlineDirectoryByFilePath(DOCUMENTS + "guide.md"));
+        try (DirectoryReader updated = DirectoryReader.open(directory)) {
+            assertEquals(1, updated.numDocs());
+            assertEquals("new", updated.document(0).get("content"));
+            assertEquals(DOCUMENTS + "new.md", updated.document(0).get("filePath"));
         }
     }
 }

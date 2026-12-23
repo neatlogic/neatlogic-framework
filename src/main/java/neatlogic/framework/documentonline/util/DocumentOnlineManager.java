@@ -21,6 +21,10 @@ import neatlogic.framework.documentonline.dto.DocumentOnlineDirectoryVo;
 import neatlogic.framework.documentonline.dto.DocumentOnlineVo;
 import neatlogic.framework.documentonline.exception.DocumentOnlineFilePathDuplicateException;
 import neatlogic.framework.documentonline.exception.DocumentOnlineJarNameIllegalException;
+import neatlogic.framework.exception.file.FileStorageMediumHandlerNotFoundException;
+import neatlogic.framework.exception.file.UploadFileFailedException;
+import neatlogic.framework.file.core.FileStorageMediumFactory;
+import neatlogic.framework.file.core.IFileStorageHandler;
 import neatlogic.framework.util.$;
 import neatlogic.framework.util.FileSafeUtil;
 import neatlogic.framework.util.HtmlUtil;
@@ -54,7 +58,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.*;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
+import java.util.zip.CRC32;
+import java.util.zip.CheckedInputStream;
 
 public class DocumentOnlineManager {
 
@@ -574,42 +583,105 @@ public class DocumentOnlineManager {
         return DocumentOnlineManager.initializeIndex(List.of(mappingJsonLocationPattern), List.of(mdFileLocationPattern), false);
     }
 
+    /** 先确定单个文档包的正式路径，上传及校验完成前保留原包。 */
     public static JSONObject importJar(MultipartFile multipartFile) throws Exception {
         String documentOnlineHomeDirPath = Config.DATA_HOME() + OUTSIDE_WAR_DOCUMENTS_ONLINE_JARS;
         // neatlogic-document-online-0.4.0.0-SNAPSHOT.jar neatlogic-document-online-commercial-0.4.0.0-SNAPSHOT.jar
         String oldFileName = multipartFile.getOriginalFilename();
+        String filePath;
         if (StringUtils.isNotBlank(oldFileName) && oldFileName.endsWith(SUFFIX)) {
+            // 商业版名称包含社区版前缀，沿用原来的判断顺序。
             if (oldFileName.startsWith(COMMERCIAL_JAR_NAME_PREFIX)) {
-                JSONObject jsonObj = new JSONObject();
-                String filePath = documentOnlineHomeDirPath + "/" + COMMERCIAL_JAR_NAME_PREFIX + SUFFIX;
-                boolean exists = FileUtil.exists(Config.FILE_HANDLER() + ":" + filePath);
-                if (exists) {
-                    FileUtil.deleteData(Config.FILE_HANDLER() + ":" + filePath);
-                    jsonObj.put("exists", true);
-                }
-                try (InputStream inputStream = multipartFile.getInputStream()) {
-                    String path = FileUtil.saveData(inputStream, "application/zip", filePath);
-                    jsonObj.put("path", path);
-                }
-                return jsonObj;
+                filePath = documentOnlineHomeDirPath + "/" + COMMERCIAL_JAR_NAME_PREFIX + SUFFIX;
             } else if (oldFileName.startsWith(COMMUNITY_JAR_NAME_PREFIX)) {
-                JSONObject jsonObj = new JSONObject();
-                String filePath = documentOnlineHomeDirPath + "/" + COMMUNITY_JAR_NAME_PREFIX + SUFFIX;
-                boolean exists = FileUtil.exists(Config.FILE_HANDLER() + ":" + filePath);
-                if (exists) {
-                    FileUtil.deleteData(Config.FILE_HANDLER() + ":" + filePath);
-                    jsonObj.put("exists", true);
-                }
-                try (InputStream inputStream = multipartFile.getInputStream()) {
-                    String path = FileUtil.saveData(inputStream, "application/zip", filePath);
-                    jsonObj.put("path", path);
-                }
-                return jsonObj;
+                filePath = documentOnlineHomeDirPath + "/" + COMMUNITY_JAR_NAME_PREFIX + SUFFIX;
             } else {
                 throw new DocumentOnlineJarNameIllegalException(oldFileName);
             }
         } else {
             throw new DocumentOnlineJarNameIllegalException(oldFileName);
+        }
+
+        // 只记录旧包是否存在，不提前删除，保留原有返回字段。
+        JSONObject jsonObj = new JSONObject();
+        String handlerName = Config.FILE_HANDLER();
+        IFileStorageHandler handler = FileStorageMediumFactory.getHandler(handlerName);
+        if (handler == null) {
+            throw new FileStorageMediumHandlerNotFoundException(handlerName);
+        }
+        if (handler.isExit(handlerName + ":" + filePath)) {
+            jsonObj.put("exists", true);
+        }
+
+        // 暂存在数据根目录，避免外置文档加载任务清理或扫描尚未写完的文件。
+        Path tempFile = Files.createTempFile(Files.createDirectories(Paths.get(Config.DATA_HOME())), "documentonline-", ".tmp");
+        try {
+            long size;
+            try (InputStream inputStream = multipartFile.getInputStream();
+                 OutputStream outputStream = Files.newOutputStream(tempFile)) {
+                size = IOUtils.copyLarge(inputStream, outputStream);
+            }
+            // 拒绝空文件、上传中断或内容损坏的文档包。
+            if (size == 0 || size != multipartFile.getSize()) {
+                throw new UploadFileFailedException("在线文档JAR包为空或上传不完整");
+            }
+            validateDocumentJar(tempFile);
+            if ("FILE".equalsIgnoreCase(handlerName)) {
+                // 本地只允许原子替换，移动失败时不直接覆盖原文件。
+                Path target = Paths.get(filePath);
+                Files.createDirectories(target.getParent());
+                Files.move(tempFile, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                jsonObj.put("path", "file:" + filePath);
+            } else {
+                // 直接调用配置的存储处理器，防止远端失败后用已消耗的流覆盖本地缓存。
+                try (InputStream inputStream = Files.newInputStream(tempFile)) {
+                    // RustFS 固定路径上传使用 available() 作为请求长度，避免大文件被截断。
+                    if ("RUSTFS".equalsIgnoreCase(handlerName) && inputStream.available() != size) {
+                        throw new UploadFileFailedException("在线文档JAR包上传长度不匹配");
+                    }
+                    String path = handler.saveData(inputStream, "application/zip", filePath);
+                    if (StringUtils.isBlank(path)) {
+                        throw new UploadFileFailedException("在线文档JAR包保存失败，存储路径为空");
+                    }
+                    jsonObj.put("path", path);
+                }
+            }
+            return jsonObj;
+        } finally {
+            // 清理失败只记录日志，避免掩盖上传异常或将已完成的替换误报为失败。
+            try {
+                Files.deleteIfExists(tempFile);
+            } catch (IOException e) {
+                logger.warn(e.getMessage(), e);
+            }
+        }
+    }
+
+    /** 逐项读取并校验长度和 CRC，避免仅能打开目录但正文已损坏的 JAR 覆盖旧包。 */
+    private static void validateDocumentJar(Path tempFile) throws IOException {
+        try (JarFile jar = new JarFile(tempFile.toFile())) {
+            Enumeration<JarEntry> entries = jar.entries();
+            byte[] buffer = new byte[8192];
+            CRC32 crc = new CRC32();
+            boolean hasFile = false;
+            while (entries.hasMoreElements()) {
+                JarEntry entry = entries.nextElement();
+                if (entry.isDirectory()) {
+                    continue;
+                }
+                hasFile = true;
+                crc.reset();
+                // 复用缓冲区校验文件内容，无需解压到磁盘。
+                try (CheckedInputStream inputStream = new CheckedInputStream(jar.getInputStream(entry), crc)) {
+                    long size = IOUtils.copyLarge(inputStream, OutputStream.nullOutputStream(), buffer);
+                    if (size != entry.getSize() || crc.getValue() != entry.getCrc()) {
+                        throw new UploadFileFailedException("在线文档JAR包内容损坏");
+                    }
+                }
+            }
+            if (!hasFile) {
+                throw new UploadFileFailedException("在线文档JAR包中没有文件");
+            }
         }
     }
 }

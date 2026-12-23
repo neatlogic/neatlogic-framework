@@ -19,6 +19,7 @@ import neatlogic.framework.common.util.FileUtil;
 import neatlogic.framework.documentonline.dto.DocumentOnlineConfigVo;
 import neatlogic.framework.documentonline.dto.DocumentOnlineDirectoryVo;
 import neatlogic.framework.documentonline.dto.DocumentOnlineVo;
+import neatlogic.framework.documentonline.exception.DocumentOnlineFilePathDuplicateException;
 import neatlogic.framework.documentonline.exception.DocumentOnlineJarNameIllegalException;
 import neatlogic.framework.util.$;
 import neatlogic.framework.util.FileSafeUtil;
@@ -94,7 +95,7 @@ public class DocumentOnlineManager {
         resultObj.put("mappingJsonLocationPatternList", mappingJsonLocationPatternList);
         resultObj.put("mdFileLocationPatternList", mdFileLocationPatternList);
         // 1.采集数据
-        List<Resource> mdResourceList = new ArrayList<>();
+        Map<String, Resource> mdResourceByPath = new LinkedHashMap<>();
         /**
          * 用于存储documentonline-mapping.json配置文件中的数据，不同模块jar包中都可能存在documentonline-mapping.json配置文件，可能有多个
          */
@@ -152,13 +153,22 @@ public class DocumentOnlineManager {
             if (CollectionUtils.isNotEmpty(mdFileLocationPatternList)) {
                 for (String locationPattern : mdFileLocationPatternList) {
                     Resource[] resources = resolver.getResources(locationPattern);
-                    Collections.addAll(mdResourceList, resources);
+                    // 清空旧索引前校验不同文档包中的路径，并保留资源加载顺序。
+                    for (Resource resource : resources) {
+                        String filePath = getWithinJarAbsoluteFilePathByURL(resource.getURL());
+                        System.out.println("filePath = " + filePath);
+                        if (mdResourceByPath.putIfAbsent(filePath, resource) != null) {
+                            throw new DocumentOnlineFilePathDuplicateException(filePath);
+                        }
+                    }
                 }
             }
+        } catch (DocumentOnlineFilePathDuplicateException e) {
+            throw e;
         } catch (Exception e) {
             logger.error(e.getMessage(), e);
         }
-        if (CollectionUtils.isNotEmpty(mdResourceList)) {
+        if (!mdResourceByPath.isEmpty()) {
             DocumentOnlineDirectoryVo documentOnlineDirectoryVo = new DocumentOnlineDirectoryVo("root", false);
             // 1.创建分词器
             Analyzer analyzer = new IKAnalyzer(true);
@@ -171,10 +181,10 @@ public class DocumentOnlineManager {
                 // 5.删除之前索引数据，然后在重新生成
                 indexWriter.deleteAll();
                 System.out.println($.t("nmfs.documentonlineinitializeindexhandler.executeforalltenant.system_out_println", INDEX_DIRECTORY));
-                // 存储所有在线文档的路径集合，用于判断不同jar包中有相同路径的文档
-                List<String> existingFilePathList = new ArrayList<>();
                 List<String> mdResourceURLList = new ArrayList<>();
-                for (Resource resource : mdResourceList) {
+                for (Map.Entry<String, Resource> entry : mdResourceByPath.entrySet()) {
+                    String filePath = entry.getKey();
+                    Resource resource = entry.getValue();
                     String filename = resource.getFilename().substring(0, resource.getFilename().length() - 3);
                     int index = filename.indexOf(".");
                     if (index != -1) {
@@ -185,12 +195,6 @@ public class DocumentOnlineManager {
                     }
                     String path = resource.getURL().toString();
                     mdResourceURLList.add(path);
-                    String filePath = DocumentOnlineManager.getWithinJarAbsoluteFilePathByURL(resource.getURL());
-                    if (existingFilePathList.contains(filePath)) {
-                        logger.error($.t("nmfs.documentonlineinitializeindexhandler.executeforalltenant.error", filePath));
-                        System.exit(1);
-                    }
-                    existingFilePathList.add(filePath);
                     List<DocumentOnlineConfigVo> configList = new ArrayList<>();
                     // 根据文件路径找到配置映射信息，分析出文件所属的模块组、菜单，定位的锚点
                     List<DocumentOnlineConfigVo> mappingConfigs = getMappingConfigByFilePath(filePath, mappingConfigList);

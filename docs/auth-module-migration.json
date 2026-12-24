@@ -899,24 +899,6 @@
       "repo": "neatlogic-framework"
     },
     {
-      "path": "neatlogic-framework/src/main/java/neatlogic/framework/auth/label/SELF_CHECK_EXECUTE.java",
-      "class": "neatlogic.framework.auth.label.SELF_CHECK_EXECUTE",
-      "module": "framework",
-      "repo": "neatlogic-framework"
-    },
-    {
-      "path": "neatlogic-framework/src/main/java/neatlogic/framework/auth/label/SELF_CHECK_MODIFY.java",
-      "class": "neatlogic.framework.auth.label.SELF_CHECK_MODIFY",
-      "module": "framework",
-      "repo": "neatlogic-framework"
-    },
-    {
-      "path": "neatlogic-framework/src/main/java/neatlogic/framework/auth/label/SELF_CHECK_VIEW.java",
-      "class": "neatlogic.framework.auth.label.SELF_CHECK_VIEW",
-      "module": "framework",
-      "repo": "neatlogic-framework"
-    },
-    {
       "path": "neatlogic-framework/src/main/java/neatlogic/framework/auth/label/SYSTEM_NOTICE_MODIFY.java",
       "class": "neatlogic.framework.auth.label.SYSTEM_NOTICE_MODIFY",
       "module": "framework",
@@ -1527,6 +1509,24 @@
       "class": "neatlogic.framework.tagent.auth.label.TAGENT_MANAGE",
       "module": "tagent",
       "repo": "neatlogic-tagent-base"
+    },
+    {
+      "path": "neatlogic-tenant-commercial/src/main/java/neatlogic/module/tenant/cs/auth/label/SELF_CHECK_EXECUTE.java",
+      "class": "neatlogic.module.tenant.cs.auth.label.SELF_CHECK_EXECUTE",
+      "module": "tenant",
+      "repo": "neatlogic-tenant-commercial"
+    },
+    {
+      "path": "neatlogic-tenant-commercial/src/main/java/neatlogic/module/tenant/cs/auth/label/SELF_CHECK_MODIFY.java",
+      "class": "neatlogic.module.tenant.cs.auth.label.SELF_CHECK_MODIFY",
+      "module": "tenant",
+      "repo": "neatlogic-tenant-commercial"
+    },
+    {
+      "path": "neatlogic-tenant-commercial/src/main/java/neatlogic/module/tenant/cs/auth/label/SELF_CHECK_VIEW.java",
+      "class": "neatlogic.module.tenant.cs.auth.label.SELF_CHECK_VIEW",
+      "module": "tenant",
+      "repo": "neatlogic-tenant-commercial"
     },
     {
       "path": "neatlogic-tenant-commercial/src/main/java/neatlogic/module/tenant/cs/portal/auth/PORTAL_MANAGE.java",

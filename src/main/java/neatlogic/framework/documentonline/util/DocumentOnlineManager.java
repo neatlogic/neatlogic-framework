@@ -170,7 +170,6 @@ public class DocumentOnlineManager {
                     // 清空旧索引前校验不同文档包中的路径，并保留资源加载顺序。
                     for (Resource resource : resources) {
                         String filePath = getWithinJarAbsoluteFilePathByURL(resource.getURL());
-                        System.out.println("filePath = " + filePath);
                         if (mdResourceByPath.putIfAbsent(filePath, resource) != null) {
                             throw new DocumentOnlineFilePathDuplicateException(filePath);
                         }

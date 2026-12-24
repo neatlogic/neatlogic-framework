@@ -20,6 +20,7 @@ import org.apache.commons.collections4.CollectionUtils;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -211,6 +212,23 @@ public class DependencyManager {
      */
     public static int getDependencyCount(IFromType fromType, Object from) {
         return getDependencyCount(fromType, from, true);
+    }
+
+    /**
+     * 按处理器名称统计可解除的原始引用数，包含未能解析为明细地引用。
+     * 同名处理器的计数累加，保持与 getDependencyCount 的统计口径一致。
+     */
+    public static Map<String, Integer> getDependencyCountMap(IFromType fromType, Object from) {
+        Map<String, Integer> countMap = new LinkedHashMap<>();
+        List<IDependencyHandler> handlers = DependencyHandlerFactory.getHandlerList(fromType);
+        if (CollectionUtils.isNotEmpty(handlers)) {
+            for (IDependencyHandler handler : handlers) {
+                if (handler.canBeLifted()) {
+                    countMap.merge(handler.getHandler(), handler.getDependencyCount(from), Integer::sum);
+                }
+            }
+        }
+        return countMap;
     }
 
     /**

@@ -10,6 +10,8 @@
 
 ## 仓库与声明
 
+2026-12-24 更新：功能自检的 3 个权限标签迁入租户商业模块，下表和机器清单已同步更新。
+
 | 仓库 | 模块声明 | 标签数 |
 | --- | --- | ---: |
 | `neatlogic-ai-base` | `ai` | 9 |
@@ -33,7 +35,7 @@
 | `neatlogic-event` | `event` | 2 |
 | `neatlogic-fdbank` | `fdbank` | 2 |
 | `neatlogic-fileservice-base` | `fileservice` | 3 |
-| `neatlogic-framework` | `framework` | 37 |
+| `neatlogic-framework` | `framework` | 34 |
 | `neatlogic-haday` | `haday` | 11 |
 | `neatlogic-informant` | `informant` | 1 |
 | `neatlogic-informant-base` | `informant` | 4 |
@@ -51,7 +53,7 @@
 | `neatlogic-resourcepool` | `resourcepool` | 4 |
 | `neatlogic-suzhoubank` | `suzhoubank` | 2 |
 | `neatlogic-tagent-base` | `tagent` | 2 |
-| `neatlogic-tenant-commercial` | `tenant` | 2 |
+| `neatlogic-tenant-commercial` | `tenant` | 5 |
 | `neatlogic-tlcbbank` | `tlcbbank` | 1 |
 
 ## 验证结果

@@ -218,7 +218,7 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
                     // 保存到文件
                     URL resource = LocalConfig.class.getClassLoader().getResource(CONFIG_FILE);
                     Path targetPath = Paths.get(resource.toURI());
-                    Path tempFile = Files.createTempFile(targetPath.getParent(), "config.properties" ,".tmp");
+                    Path tempFile = Files.createTempFile(targetPath.getParent(), "config.properties" , ".tmp");//  + System.currentTimeMillis()
                     // 写回文件
                     try {
                         try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(Files.newOutputStream(tempFile), StandardCharsets.UTF_8))) {
@@ -255,14 +255,29 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
         }
         return null;
     }
+
+    public static void loadLocalConfigProperties() throws IOException {
+        String configInfo = getConfigFileContent();
+        if (StringUtils.isNotBlank(configInfo)) {
+            String newConfigInfo = handlePasswordEncrypt(configInfo);
+            Properties prop = new Properties();
+            prop.load(new StringReader(newConfigInfo));
+            System.out.println("⚡" + I18nUtils.getStaticMessage("common.startloadconfig", ConfigSource.LOCAL.getSourceName()));
+            validateProperties(prop);
+            configInfoMap.put(ConfigSource.LOCAL, newConfigInfo);
+            setProperties(prop);
+            Config.loadLocalOrNacosProperties(prop);
+        }
+    }
+
     /**
      *
      * 获取配置入口
      *
-     * @param prop 配置
      */
-    public static void loadProperties(Properties prop) throws Exception {
+    public static Properties loadProperties() throws Exception {
         String configInfo = null;
+        Properties prop = new Properties();
         Properties properties = new Properties();
         String serverAddr = System.getProperty("nacos.home");
         String namespace = System.getProperty("nacos.namespace");
@@ -280,7 +295,7 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
                 configInfoMap.put(ConfigSource.NACOS, newConfigInfo);
                 setProperties(prop);
                 registerNacosListener();
-                return;
+                return prop;
             }
         }
         // 如果从nacos中读不出配置，则使用本地配置文件配置
@@ -298,12 +313,13 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
             configInfoMap.put(ConfigSource.LOCAL, newConfigInfo);
             setProperties(prop);
         }
+        return prop;
     }
 
     static {
-        Properties prop = new Properties();
+//        System.out.println("LocalConfig static = ");
         try {
-            loadProperties(prop);
+            Properties prop = loadProperties();
             dbConfigMap.put("db.driverClassName", prop.getProperty("db.driverClassName", "com.mysql.cj.jdbc.Driver"));
             dbConfigMap.put("db.url", prop.getProperty("db.url", "jdbc:mysql://localhost:3306/neatlogic?characterEncoding=UTF-8&jdbcCompliantTruncation=false"));
             dbConfigMap.put("db.username", prop.getProperty("db.username", "username"));
@@ -346,6 +362,7 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
 
     @Override
     public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) throws BeansException {
+//        System.out.println(LocalConfig.class.getName() + ", configurableListableBeanFactory = ");
         MutablePropertySources propertySources = environment.getPropertySources();
         propertySources.addLast(new MapPropertySource("localconfig", dbConfigMap));
     }

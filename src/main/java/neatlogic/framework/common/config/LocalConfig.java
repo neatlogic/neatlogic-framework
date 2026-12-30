@@ -59,7 +59,55 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
 
     private static final Map<ConfigSource, String> map = new HashMap<>();
 
-    private static ConfigService configService = null;
+    private static boolean listenerRegistered = false;
+
+    private static final Listener NACOS_LISTENER = new Listener() {
+        @Override
+        public void receiveConfigInfo(String configInfo) {
+            System.out.println("Nacos receiveConfigInfo = " + configInfo);
+            if (StringUtils.isBlank(configInfo)) {
+                logger.error("Nacos推送的配置为空，保留原有配置");
+                return;
+            }
+            Properties properties = new Properties();
+            try {
+                String newConfigInfo = handlePasswordEncrypt(configInfo, ConfigSource.NACOS);
+                properties.load(new StringReader(newConfigInfo));
+                if (StringUtils.isBlank(properties.getProperty("jwt.secret"))
+                        || StringUtils.isBlank(properties.getProperty("autoexec.token"))
+                ) {
+                    logger.error("Nacos配置缺少必要参数，保留原有配置");
+                    return;
+                }
+                System.out.printf("serverId:%s,%s%n", Config.SCHEDULE_SERVER_ID, I18nUtils.getStaticMessage("config.receiveconfiginfo"));
+                map.put(ConfigSource.NACOS, newConfigInfo);
+                setProperties(properties);
+                Config.loadLocalOrNacosProperties(properties);
+            } catch (Exception e) {
+                logger.error(e.getMessage(), e);
+            }
+        }
+
+        @Override
+        public Executor getExecutor() {
+            return null;
+        }
+    };
+
+    private static synchronized void registerNacosListener()
+            throws NacosException {
+        if (listenerRegistered) {
+            return;
+        }
+        ConfigService configService = NacosConfigServiceHolder.getInstance();
+        configService.addListener(
+                "config",
+                "neatlogic.framework",
+                NACOS_LISTENER
+        );
+
+        listenerRegistered = true;
+    }
 
     public static Properties getProperties() {
         Properties p = PROPERTIES;
@@ -102,50 +150,51 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
      * @param newValue 属性新值
      * @throws IOException 异常
      */
-//    public static void updatePropertyLocal(String filePath, String key, String newValue) throws IOException {
-//        File file = new File(filePath);
-//        StringBuilder updatedContent = new StringBuilder();
-//
-//        // 逐行读取文件内容
-//        try (BufferedReader reader = new BufferedReader(new InputStreamReader(Files.newInputStream(file.toPath()), StandardCharsets.UTF_8))) {
-//            String line;
-//            boolean keyUpdated = false;
-//
-//            while ((line = reader.readLine()) != null) {
-//                String[] parts = line.split("=");
-//                if (parts.length == 2 && Objects.equals(parts[0].trim(), key)) {
-//                    // 替换目标属性值
-//                    updatedContent.append(key).append("=").append(newValue).append("\n");
-//                    keyUpdated = true;
-//                } else {
-//                    // 保留其他行
-//                    updatedContent.append(line).append("\n");
-//                }
-//
-//            }
-//
-//            if (!keyUpdated) {
-//                System.out.println("Key not found: " + key);
-//            } else {
-//                // 写回文件
-//                try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(Files.newOutputStream(file.toPath()), StandardCharsets.UTF_8))) {
-//                    writer.write(updatedContent.toString());
-//                }
-//            }
-//        }
-//
-//    }
+    public static void updatePropertyLocal(String filePath, String key, String newValue) throws IOException {
+        File file = new File(filePath);
+        StringBuilder updatedContent = new StringBuilder();
+
+        // 逐行读取文件内容
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(Files.newInputStream(file.toPath()), StandardCharsets.UTF_8))) {
+            String line;
+            boolean keyUpdated = false;
+
+            while ((line = reader.readLine()) != null) {
+                String[] parts = line.split("=");
+                if (parts.length == 2 && Objects.equals(parts[0].trim(), key)) {
+                    // 替换目标属性值
+                    updatedContent.append(key).append("=").append(newValue).append("\n");
+                    keyUpdated = true;
+                } else {
+                    // 保留其他行
+                    updatedContent.append(line).append("\n");
+                }
+
+            }
+
+            if (!keyUpdated) {
+                System.out.println("Key not found: " + key);
+            } else {
+                // 写回文件
+                try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(Files.newOutputStream(file.toPath()), StandardCharsets.UTF_8))) {
+                    writer.write(updatedContent.toString());
+                }
+            }
+        }
+
+    }
 
     private static String handlePasswordEncrypt(String configInfo, ConfigSource configSource) throws NacosException, IOException {
         Properties prop = new Properties();
-        prop.load(new InputStreamReader(new ByteArrayInputStream(configInfo.getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8));
+        prop.load(new StringReader(configInfo));
         //加密dbPassword
-        String dbPassword = prop.getProperty("db.password", "password");
-        if (!RC4Util.isEncrypt(dbPassword)) {
+        String dbPassword = prop.getProperty("db.password");
+        if (StringUtils.isNotBlank(dbPassword) && !RC4Util.isEncrypt(dbPassword)) {
             String dbPasswordChipper = RC4Util.encrypt(dbPassword);
             String updatedConfig = configInfo.replaceAll("(?m)^db\\.password\\s*=\\s*.*$", "db.password=" + dbPasswordChipper);
             boolean isPublishOk;
             if (Objects.equals(configSource, ConfigSource.NACOS)) {
+                ConfigService configService = NacosConfigServiceHolder.getInstance();
                 isPublishOk = configService.publishConfig("config", "neatlogic.framework", updatedConfig);
             } else {
                 // 保存到文件
@@ -180,53 +229,35 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
         if (StringUtils.isNotBlank(serverAddr) && StringUtils.isNotBlank(namespace)) {
             properties.put("serverAddr", System.getProperty("nacos.home"));
             properties.put("namespace", System.getProperty("nacos.namespace"));
-            configService = NacosConfigServiceHolder.getInstance(properties);
+            ConfigService configService = NacosConfigServiceHolder.getInstance(properties);
             configInfo = configService.getConfig("config", "neatlogic.framework", 3000);
             if (StringUtils.isNotBlank(configInfo)) {
                 String newConfigInfo = handlePasswordEncrypt(configInfo, ConfigSource.NACOS);
-                prop.load(new InputStreamReader(new ByteArrayInputStream(newConfigInfo.getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8));
+                prop.load(new StringReader(newConfigInfo));
                 map.put(ConfigSource.NACOS, newConfigInfo);
                 System.out.println("⚡" + I18nUtils.getStaticMessage("common.startloadconfig", String.format("%s:%s %s", ConfigSource.NACOS.getSourceName(), System.getProperty("nacos.home"), System.getProperty("nacos.namespace"))));
+                setProperties(prop);
                 configSource = ConfigSource.NACOS;
-                configService.addListener("config", "neatlogic.framework", new Listener() {
-                    @Override
-                    public void receiveConfigInfo(String configInfo) {
-                        System.out.println("Nacos receiveConfigInfo = " + configInfo);
-                        Properties properties = new Properties();
-                        try {
-                            String newConfigInfo = handlePasswordEncrypt(configInfo, ConfigSource.NACOS);
-                            properties.load(new InputStreamReader(new ByteArrayInputStream(newConfigInfo.getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8));
-                        } catch (Exception e) {
-                            logger.error(e.getMessage(), e);
-                        }
-                        System.out.printf("serverId:%s,%s%n", Config.SCHEDULE_SERVER_ID, I18nUtils.getStaticMessage("config.receiveconfiginfo"));
-                        LocalConfig.setProperties(properties);
-                        Config.loadLocalOrNacosProperties(properties);
-                    }
-
-                    @Override
-                    public Executor getExecutor() {
-                        return null;
-                    }
-                });
+                registerNacosListener();
+                return;
             }
         }
         // 如果从nacos中读不出配置，则使用本地配置文件配置
         if (StringUtils.isBlank(configInfo)) {
-            try (InputStream inputStream = Config.class.getClassLoader().getResourceAsStream(CONFIG_FILE)) {
+            try (InputStream inputStream = LocalConfig.class.getClassLoader().getResourceAsStream(CONFIG_FILE)) {
                 if (inputStream == null) {
                     System.out.println("ERROR: " + I18nUtils.getStaticMessage("nfe.confignotfoundexception.confignotfoundexception"));
                     System.exit(1);
                 }
                 configInfo = IOUtils.toString(inputStream, StandardCharsets.UTF_8);
                 String newConfigInfo = handlePasswordEncrypt(configInfo, ConfigSource.LOCAL);
-                prop.load(new InputStreamReader(new ByteArrayInputStream(newConfigInfo.getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8));
+                prop.load(new StringReader(newConfigInfo));
                 map.put(ConfigSource.LOCAL, newConfigInfo);
                 System.out.println("⚡" + I18nUtils.getStaticMessage("common.startloadconfig", ConfigSource.LOCAL.getSourceName()));
+                setProperties(prop);
                 configSource = ConfigSource.LOCAL;
             }
         }
-        setProperties(prop);
     }
 
     static {

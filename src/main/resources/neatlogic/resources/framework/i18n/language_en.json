@@ -873,6 +873,23 @@
       "relative": "update cascade ",
       "unknown": "unknown"
     },
+    "localconfig": {
+      "receiveconfiginfo": "Nacos pushed an empty configuration. The existing configuration will be retained.",
+      "registernacoslistener": "Failed to register the Nacos listener. The current configuration has already been loaded. Details: {0}",
+      "validateproperties": {
+        "jwtsecret": "The jwt.secret parameter cannot be empty.",
+        "autoexectoken": "The autoexec.token parameter cannot be empty."
+      },
+      "handlepasswordencrypt": {
+        "success": "  ✓The encrypted db.password setting was updated successfully!",
+        "failure": "  ✖Failed to update the encrypted db.password setting!"
+      },
+      "loadlocalconfigproperties": {
+        "notfound": "The config.properties file was not found.",
+        "empty": "The config.properties file cannot be empty.",
+        "unchanged": "The contents of config.properties have not changed."
+      }
+    },
     "userprofile": {
       "rolecreatesuccess": "Role created successfully",
       "teamcreatesuccess": "Group created successfully",

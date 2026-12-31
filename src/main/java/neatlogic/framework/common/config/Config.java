@@ -697,34 +697,6 @@ public class Config {
     public void init() {
         initConfigFile();
         loadLocalOrNacosProperties(LocalConfig.getProperties());
-//        try {
-//            Properties prop = LocalConfig.getProperties();
-//            if (Objects.equals(LocalConfig.getConfigSource(), LocalConfig.ConfigSource.NACOS)) {
-//                ConfigService configService = NacosConfigServiceHolder.getInstance();
-//                configService.addListener("config", "neatlogic.framework", new Listener() {
-//                    @Override
-//                    public void receiveConfigInfo(String configInfo) {
-//                        Properties properties = new Properties();
-//                        try {
-//                            properties.load(new InputStreamReader(new ByteArrayInputStream(configInfo.getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8));
-//                        } catch (IOException e) {
-//                            logger.error(e.getMessage(), e);
-//                        }
-//                        System.out.printf("serverId:%s,%s%n", SCHEDULE_SERVER_ID, I18nUtils.getStaticMessage("config.receiveconfiginfo"));
-//                        LocalConfig.setProperties(properties);
-//                        loadLocalOrNacosProperties(properties);
-//                    }
-//
-//                    @Override
-//                    public Executor getExecutor() {
-//                        return null;
-//                    }
-//                });
-//            }
-//            loadLocalOrNacosProperties(prop);
-//        } catch (NacosException e) {
-//            logger.error(e.getMessage(), e);
-//        }
     }
 
     /** 释放应用运行时的异步线程。 */

@@ -114,11 +114,11 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
 
     private static void validateProperties(Properties properties) {
         if (StringUtils.isBlank(properties.getProperty("jwt.secret"))) {
-            throw new IllegalArgumentException("配置项jwt.secret不能为空");
+            throw new IllegalArgumentException("参数jwt.secret不能为空");
         }
 
         if (StringUtils.isBlank(properties.getProperty("autoexec.token"))) {
-            throw new IllegalArgumentException("配置项autoexec.token不能为空");
+            throw new IllegalArgumentException("参数autoexec.token不能为空");
         }
     }
 
@@ -264,6 +264,9 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
         }
         if (StringUtils.isBlank(configInfo)) {
             throw new IllegalArgumentException("config.properties配置文件内容不能为空");
+        }
+        if (Objects.equals(configInfoMap.get(ConfigSource.LOCAL), configInfo)) {
+            throw new IllegalArgumentException("config.properties配置文件内容没有修改");
         }
         String newConfigInfo = handlePasswordEncrypt(configInfo);
         Properties prop = new Properties();

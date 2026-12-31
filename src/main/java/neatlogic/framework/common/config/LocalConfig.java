@@ -78,9 +78,9 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
                     properties.load(new StringReader(newConfigInfo));
                     validateProperties(properties);
                     System.out.printf("serverId:%s,%s%n", Config.SCHEDULE_SERVER_ID, I18nUtils.getStaticMessage("config.receiveconfiginfo"));
+                    Config.loadLocalOrNacosProperties(properties);
                     configInfoMap.put(ConfigSource.NACOS, newConfigInfo);
                     setProperties(properties);
-                    Config.loadLocalOrNacosProperties(properties);
                 } catch (Exception e) {
                     logger.error(e.getMessage(), e);
                 }
@@ -208,6 +208,7 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
             //加密dbPassword
             String dbPassword = prop.getProperty("db.password");
             if (StringUtils.isNotBlank(dbPassword) && !RC4Util.isEncrypt(dbPassword)) {
+                validateProperties(prop);
                 String dbPasswordChipper = RC4Util.encrypt(dbPassword);
                 String updatedConfig = configInfo.replaceAll("(?m)^[\\t ]*db\\.password[\\t ]*=[\\t ]*[^\\r\\n]*$", "db.password=" + dbPasswordChipper);
                 boolean isPublishOk = false;
@@ -258,16 +259,20 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
 
     public static void loadLocalConfigProperties() throws IOException {
         String configInfo = getConfigFileContent();
-        if (StringUtils.isNotBlank(configInfo)) {
-            String newConfigInfo = handlePasswordEncrypt(configInfo);
-            Properties prop = new Properties();
-            prop.load(new StringReader(newConfigInfo));
-            System.out.println("⚡" + I18nUtils.getStaticMessage("common.startloadconfig", ConfigSource.LOCAL.getSourceName()));
-            validateProperties(prop);
-            configInfoMap.put(ConfigSource.LOCAL, newConfigInfo);
-            setProperties(prop);
-            Config.loadLocalOrNacosProperties(prop);
+        if (configInfo == null) {
+            throw new FileNotFoundException("未找到config.properties配置文件");
         }
+        if (StringUtils.isBlank(configInfo)) {
+            throw new IllegalArgumentException("config.properties配置文件内容不能为空");
+        }
+        String newConfigInfo = handlePasswordEncrypt(configInfo);
+        Properties prop = new Properties();
+        prop.load(new StringReader(newConfigInfo));
+        System.out.println("⚡" + I18nUtils.getStaticMessage("common.startloadconfig", ConfigSource.LOCAL.getSourceName()));
+        validateProperties(prop);
+        Config.loadLocalOrNacosProperties(prop);
+        configInfoMap.put(ConfigSource.LOCAL, newConfigInfo);
+        setProperties(prop);
     }
 
     /**

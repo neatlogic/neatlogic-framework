@@ -20,6 +20,7 @@ import neatlogic.framework.asynchronization.threadlocal.TenantContext;
 import neatlogic.framework.asynchronization.threadpool.CachedThreadPool;
 import neatlogic.framework.common.RootConfiguration;
 import neatlogic.framework.util.I18nUtils;
+import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.math.NumberUtils;
 import org.reflections.Reflections;
@@ -30,11 +31,14 @@ import org.springframework.context.annotation.DependsOn;
 import javax.annotation.PostConstruct;
 import javax.annotation.PreDestroy;
 import java.io.*;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.*;
-import java.util.concurrent.Executor;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.concurrent.ThreadLocalRandom;
 
 @DependsOn({"i18nManager", "messageSourceAccessor"})
 @RootConfiguration
@@ -629,47 +633,40 @@ public class Config {
             }
         } else {
             try {
-                StringBuilder sid = new StringBuilder(StringUtils.EMPTY);
-                BufferedReader br;
-                try (InputStream is = Config.class.getClassLoader().getResourceAsStream(SERVER_ID_FILE);) {
-                    if (is != null) {
-                        try (InputStreamReader in = new InputStreamReader(is, StandardCharsets.UTF_8);) {
-                            br = new BufferedReader(in);
-                            String inLine = "";
-                            while ((inLine = br.readLine()) != null) {
-                                sid.append(inLine);
-                            }
-                        }
-                    } else {
+                String serverId = readResourceContent(SERVER_ID_FILE);
+                if (StringUtils.isNotBlank(serverId)) {
+                    SCHEDULE_SERVER_ID = Integer.parseInt(serverId);
+                } else {
+                    SCHEDULE_SERVER_ID = ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE);;
+                    Path targetPath;
+                    URL resource = Config.class.getClassLoader().getResource(SERVER_ID_FILE);
+                    if (resource == null) {
                         String classpath = System.getenv("CLASSPATH");
                         String[] split = classpath.split(":");
                         System.out.println("配置文件目录：" + split[0]);
-                        File file = new File(split[0] + File.separator + SERVER_ID_FILE);
-                        if (!file.getParentFile().exists()) {
-                            file.getParentFile().mkdirs();
+                        targetPath = Paths.get(split[0] + File.separator + SERVER_ID_FILE);
+                    } else {
+                        targetPath = Paths.get(resource.toURI());
+                    }
+                    Path tempFile = Files.createTempFile(targetPath.getParent(), SERVER_ID_FILE , ".tmp");
+                    try {
+                        try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(Files.newOutputStream(tempFile), StandardCharsets.UTF_8))) {
+                            writer.write(String.valueOf(SCHEDULE_SERVER_ID));
                         }
-                        file.createNewFile();
-                        try (FileWriter fw = new FileWriter(file)) {
-                            Random random = new Random();
-                            int i = random.nextInt();
-                            if (i < 0) {
-                                i = Math.abs(i);
-                            }
-                            sid.append(i);
-                            fw.write(sid.toString());
-                            fw.flush();
-                        } catch (Exception e) {
-                            logger.error(e.getMessage(), e);
+                        Files.move(tempFile, targetPath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    } finally {
+                        try {
+                            Files.deleteIfExists(tempFile);
+                        } catch (IOException e) {
+                            logger.warn(e.getMessage(), e);
                         }
                     }
-                } catch (Exception e) {
-                    // logger.error(e.getMessage(), e);
                 }
-                SCHEDULE_SERVER_ID = Integer.parseInt(sid.toString());
             } catch (Exception ex) {
-                logger.error("【缺少服务唯一标识】请在classpath所在目录创建文件：" + SERVER_ID_FILE + "，并填入一个正整数，正常启动后不要随意修改此数字，如果采用多活方式部署，唯一标识不能重复。");
-                System.out.println("【缺少服务唯一标识】请在classpath所在目录创建文件：" + SERVER_ID_FILE + "，并填入一个正整数，正常启动后不要随意修改此数字，如果采用多活方式部署，唯一标识不能重复。");
-                throw ex;
+                String message = "【缺少服务唯一标识】请在classpath所在目录创建文件：" + SERVER_ID_FILE + "，并填入一个正整数，正常启动后不要随意修改此数字，如果采用多活方式部署，唯一标识不能重复。";
+                logger.error(message);
+                System.out.println(message);
+                throw new IllegalStateException(message, ex);
             }
         }
         if (StringUtils.isNotBlank(System.getProperty("serverGroup"))) {
@@ -677,27 +674,23 @@ public class Config {
         } else {
             String serverGroup = readResourceContent(SERVER_GROUP_FILE);
             if (StringUtils.isNotBlank(serverGroup)) {
-                SCHEDULE_SERVER_GROUP = serverGroup.trim();
+                SCHEDULE_SERVER_GROUP = serverGroup;
             }
         }
     }
 
     private String readResourceContent(String resourceName) {
-        StringBuilder content = new StringBuilder(StringUtils.EMPTY);
-        try (InputStream is = Config.class.getClassLoader().getResourceAsStream(resourceName)) {
-            if (is != null) {
-                try (InputStreamReader in = new InputStreamReader(is, StandardCharsets.UTF_8);
-                     BufferedReader br = new BufferedReader(in)) {
-                    String inLine;
-                    while ((inLine = br.readLine()) != null) {
-                        content.append(inLine);
-                    }
+        try (InputStream inputStream = Config.class.getClassLoader().getResourceAsStream(resourceName)) {
+            if (inputStream != null) {
+                String str = IOUtils.toString(inputStream, StandardCharsets.UTF_8);
+                if (StringUtils.isNotBlank(str)) {
+                    return str.trim();
                 }
             }
         } catch (Exception e) {
             // Optional local grouping config; default group is used when the file does not exist.
         }
-        return content.toString();
+        return StringUtils.EMPTY;
     }
 
     @PostConstruct

@@ -317,7 +317,6 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
     }
 
     static {
-//        System.out.println("LocalConfig static = ");
         try {
             Properties prop = loadProperties();
             dbConfigMap.put("db.driverClassName", prop.getProperty("db.driverClassName", "com.mysql.cj.jdbc.Driver"));
@@ -362,7 +361,6 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
 
     @Override
     public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) throws BeansException {
-//        System.out.println(LocalConfig.class.getName() + ", configurableListableBeanFactory = ");
         MutablePropertySources propertySources = environment.getPropertySources();
         propertySources.addLast(new MapPropertySource("localconfig", dbConfigMap));
     }

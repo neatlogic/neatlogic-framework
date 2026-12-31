@@ -296,11 +296,16 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
             configInfo = configService.getConfig("config", "neatlogic.framework", 3000);
             if (StringUtils.isNotBlank(configInfo)) {
                 configSource = ConfigSource.NACOS;
-                String newConfigInfo = handlePasswordEncrypt(configInfo);
-                prop.load(new StringReader(newConfigInfo));
                 System.out.println("⚡" + I18nUtils.getStaticMessage("common.startloadconfig", String.format("%s:%s %s", ConfigSource.NACOS.getSourceName(), System.getProperty("nacos.home"), System.getProperty("nacos.namespace"))));
-                validateProperties(prop);
-                configInfoMap.put(ConfigSource.NACOS, newConfigInfo);
+                try {
+                    String newConfigInfo = handlePasswordEncrypt(configInfo);
+                    prop.load(new StringReader(newConfigInfo));
+                    validateProperties(prop);
+                    configInfoMap.put(ConfigSource.NACOS, newConfigInfo);
+                } catch (Exception e) {
+                    logger.error(e.getMessage(), e);
+                    System.exit(1);
+                }
                 setProperties(prop);
                 registerNacosListener();
                 return prop;
@@ -314,11 +319,16 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
                 System.exit(1);
             }
             configSource = ConfigSource.LOCAL;
-            String newConfigInfo = handlePasswordEncrypt(configInfo);
-            prop.load(new StringReader(newConfigInfo));
             System.out.println("⚡" + I18nUtils.getStaticMessage("common.startloadconfig", ConfigSource.LOCAL.getSourceName()));
-            validateProperties(prop);
-            configInfoMap.put(ConfigSource.LOCAL, newConfigInfo);
+            try {
+                String newConfigInfo = handlePasswordEncrypt(configInfo);
+                prop.load(new StringReader(newConfigInfo));
+                validateProperties(prop);
+                configInfoMap.put(ConfigSource.LOCAL, newConfigInfo);
+            } catch (Exception e) {
+                logger.error(e.getMessage(), e);
+                System.exit(1);
+            }
             setProperties(prop);
         }
         return prop;

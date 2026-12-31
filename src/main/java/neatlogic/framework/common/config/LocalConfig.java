@@ -275,7 +275,7 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
      * 获取配置入口
      *
      */
-    public static Properties loadProperties() throws Exception {
+    private static Properties loadProperties() throws Exception {
         String configInfo = null;
         Properties prop = new Properties();
         Properties properties = new Properties();

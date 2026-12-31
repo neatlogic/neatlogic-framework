@@ -68,7 +68,7 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
         @Override
         public void receiveConfigInfo(String configInfo) {
             if (StringUtils.isBlank(configInfo)) {
-                logger.error("Nacos推送的配置为空，保留原有配置");
+                logger.error(I18nUtils.getStaticMessage("nfcc.localconfig.receiveconfiginfo"));
                 return;
             }
             if (Objects.equals(configSource, ConfigSource.NACOS)) {
@@ -107,18 +107,18 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
                 );
                 listenerRegistered = true;
             } catch (Exception e) {
-                logger.error("Nacos监听器注册失败，当前配置已加载，" + e.getMessage(), e);
+                logger.error(I18nUtils.getStaticMessage("nfcc.localconfig.registernacoslistener", String.valueOf(e.getMessage())), e);
             }
         }
     }
 
     private static void validateProperties(Properties properties) {
         if (StringUtils.isBlank(properties.getProperty("jwt.secret"))) {
-            throw new IllegalArgumentException("参数jwt.secret不能为空");
+            throw new IllegalArgumentException(I18nUtils.getStaticMessage("nfcc.localconfig.validateproperties.jwtsecret"));
         }
 
         if (StringUtils.isBlank(properties.getProperty("autoexec.token"))) {
-            throw new IllegalArgumentException("参数autoexec.token不能为空");
+            throw new IllegalArgumentException(I18nUtils.getStaticMessage("nfcc.localconfig.validateproperties.autoexectoken"));
         }
     }
 
@@ -236,9 +236,9 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
                     isPublishOk = true;
                 }
                 if (isPublishOk) {
-                    System.out.println("  ✓db.password加密配置更新成功！");
+                    System.out.println(I18nUtils.getStaticMessage("nfcc.localconfig.handlepasswordencrypt.success"));
                 } else {
-                    System.out.println("  ✖db.password加密配置更新失败！");
+                    System.out.println(I18nUtils.getStaticMessage("nfcc.localconfig.handlepasswordencrypt.failure"));
                 }
                 return updatedConfig;
             }
@@ -260,13 +260,13 @@ public class LocalConfig implements BeanFactoryPostProcessor, EnvironmentAware, 
     public static void loadLocalConfigProperties() throws IOException {
         String configInfo = getConfigFileContent();
         if (configInfo == null) {
-            throw new FileNotFoundException("未找到config.properties配置文件");
+            throw new FileNotFoundException(I18nUtils.getStaticMessage("nfcc.localconfig.loadlocalconfigproperties.notfound"));
         }
         if (StringUtils.isBlank(configInfo)) {
-            throw new IllegalArgumentException("config.properties配置文件内容不能为空");
+            throw new IllegalArgumentException(I18nUtils.getStaticMessage("nfcc.localconfig.loadlocalconfigproperties.empty"));
         }
         if (Objects.equals(configInfoMap.get(ConfigSource.LOCAL), configInfo)) {
-            throw new IllegalArgumentException("config.properties配置文件内容没有修改");
+            throw new IllegalArgumentException(I18nUtils.getStaticMessage("nfcc.localconfig.loadlocalconfigproperties.unchanged"));
         }
         String newConfigInfo = handlePasswordEncrypt(configInfo);
         Properties prop = new Properties();

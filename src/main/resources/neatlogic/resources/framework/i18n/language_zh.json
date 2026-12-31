@@ -873,6 +873,23 @@
       "relative": "级联更新",
       "unknown": "未知"
     },
+    "localconfig": {
+      "receiveconfiginfo": "Nacos推送的配置为空，保留原有配置",
+      "registernacoslistener": "Nacos监听器注册失败，当前配置已加载，{0}",
+      "validateproperties": {
+        "jwtsecret": "参数jwt.secret不能为空",
+        "autoexectoken": "参数autoexec.token不能为空"
+      },
+      "handlepasswordencrypt": {
+        "success": "  ✓db.password加密配置更新成功！",
+        "failure": "  ✖db.password加密配置更新失败！"
+      },
+      "loadlocalconfigproperties": {
+        "notfound": "未找到config.properties配置文件",
+        "empty": "config.properties配置文件内容不能为空",
+        "unchanged": "config.properties配置文件内容没有修改"
+      }
+    },
     "userprofile": {
       "rolecreatesuccess": "角色创建成功",
       "teamcreatesuccess": "分组创建成功",
